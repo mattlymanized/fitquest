@@ -1,0 +1,292 @@
+import { snapshot, addDays, todayIn, weekStart, isActive, isLogged, ceilingFor, capFor } from './core.mjs';
+
+const OWNER = 'mattlymanized';
+const REPO = 'fitquest-data';
+const API = `https://api.github.com/repos/${OWNER}/${REPO}/contents/`;
+const LS = { token: 'fq.token', cache: 'fq.cache', dirty: 'fq.dirty', mute: 'fq.mute' };
+
+const $ = s => document.querySelector(s);
+const app = $('#app');
+const store = {
+  get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
+  set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+  del: k => { try { localStorage.removeItem(k); } catch {} },
+};
+
+/* ---------- pixel sprites ---------- */
+const PAL = { '#': '#f4f4f4', r: '#b13e53', o: '#ef7d57', y: '#ffcd75', h: '#5d275d', s: '#ffcd75', E: '#1a1c2c', b: '#41a6f6', k: '#333c57', g: '#38b764', d: '#566c86' };
+const SPR = {
+  hero: ['....hhhh....', '...hhhhhh...', '...ssssss...', '...sEssEs...', '...ssssss...', '....bbbb....', '..bbbbbbbb..', '.s.bbbbbb.s.', '.s.bbbbbb.s.', '...bb..bb...', '...bb..bb...', '..kkk..kkk..'],
+  heart: ['.rr..rr.', 'rrrrrrrr', 'rrrrrrrr', 'rrrrrrrr', '.rrrrrr.', '..rrrr..', '...rr...', '........'],
+  flame: ['...o....', '...oo...', '..ooo.o.', '.oooooo.', '.ooyyoo.', 'ooyyyyoo', '.oyyyyo.', '..oooo..'],
+  star: ['...yy...', '...yy...', 'yyyyyyyy', '.yyyyyy.', '..yyyy..', '.yyyyyy.', '.yy..yy.', 'yy....yy'],
+  boot: ['..bb....', '..bb....', '..bb....', '..bbbb..', '.bbbbbb.', 'bbbbbbbb', '........', '........'],
+};
+const spr = (rows, size) => {
+  const w = rows[0].length, h = rows.length;
+  let rects = '';
+  rows.forEach((row, y) => [...row].forEach((c, x) => { if (PAL[c]) rects += `<rect x="${x}" y="${y}" width="1" height="1" fill="${PAL[c]}"/>`; }));
+  return `<svg viewBox="0 0 ${w} ${h}" ${size ? `width="${size}" height="${size}"` : ''} xmlns="http://www.w3.org/2000/svg">${rects}</svg>`;
+};
+
+/* ---------- sound (tiny square-wave blips) ---------- */
+let ac, muted = store.get(LS.mute, false);
+function blip(freqs, dur = 0.08) {
+  if (muted) return;
+  try {
+    ac ??= new (window.AudioContext || window.webkitAudioContext)();
+    let t = ac.currentTime;
+    for (const f of freqs) {
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.type = 'square'; o.frequency.value = f;
+      g.gain.setValueAtTime(0.05, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      o.connect(g).connect(ac.destination); o.start(t); o.stop(t + dur); t += dur;
+    }
+  } catch {}
+}
+const SFX = { tap: [440, 660], down: [330, 262], win: [523, 659, 784, 1047], level: [392, 523, 659, 784, 1047, 1319], zero: [523, 784, 1047] };
+
+/* ---------- state ---------- */
+let token = store.get(LS.token, null);
+let cfg = store.get(LS.cache, {}).cfg || { name: 'PLAYER', timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, startDate: '2026-12-07', startCap: 20, step: 2, floorCap: 7, workoutTarget: 4, workoutMinMinutes: 30 };
+let log = store.get(LS.cache, {}).log || { days: {} };
+let strava = store.get(LS.cache, {}).strava || { days: {} };
+let dirty = new Set(store.get(LS.dirty, []));
+let status = { text: token ? 'LOADING' : '', cls: '' };
+let today = todayIn(cfg.timezone);
+let view = today;
+let setupError = '';
+
+const allDays = () => {
+  const out = {};
+  for (const k of new Set([...Object.keys(log.days), ...Object.keys(strava.days)])) out[k] = { ...(log.days[k] || {}), ...(strava.days[k] || {}) };
+  return out;
+};
+const persist = () => { store.set(LS.cache, { cfg, log, strava }); store.set(LS.dirty, [...dirty]); };
+
+/* ---------- GitHub storage ---------- */
+const gh = (path, opts = {}) => fetch(API + path, {
+  ...opts, cache: 'no-store',
+  headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', ...(opts.headers || {}) },
+});
+const dec = b64 => JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(b64.replace(/\s/g, '')), c => c.charCodeAt(0))));
+const enc = obj => { let s = ''; new TextEncoder().encode(JSON.stringify(obj, null, 2) + '\n').forEach(b => (s += String.fromCharCode(b))); return btoa(s); };
+async function getFile(path) {
+  const r = await gh(path);
+  if (r.status === 404) return { json: null, sha: null };
+  if (r.status === 401 || r.status === 403) throw Object.assign(new Error('auth'), { auth: true });
+  if (!r.ok) throw new Error(`GET ${path} ${r.status}`);
+  const j = await r.json();
+  return { json: dec(j.content), sha: j.sha };
+}
+async function pull() {
+  const [l, s, c] = await Promise.all([getFile('data/log.json'), getFile('data/strava.json'), getFile('config.json')]);
+  if (c.json) cfg = c.json;
+  strava = s.json || { days: {} };
+  const remote = l.json?.days || {};
+  for (const dt of dirty) remote[dt] = { ...(remote[dt] || {}), drinks: log.days[dt]?.drinks ?? null, manualWorkout: !!log.days[dt]?.manualWorkout };
+  log = { days: remote };
+  today = todayIn(cfg.timezone);
+  persist();
+}
+let saving = false, again = false, saveTimer;
+const scheduleSave = () => { clearTimeout(saveTimer); setStatus('SAVING...', ''); saveTimer = setTimeout(push, 700); };
+async function push() {
+  if (!dirty.size || !token) return;
+  if (saving) { again = true; return; }
+  saving = true;
+  try {
+    for (let i = 0; i < 4; i++) {
+      const remote = await getFile('data/log.json');
+      const base = remote.json?.days || {};
+      const sent = [...dirty];
+      for (const dt of sent) base[dt] = { ...(base[dt] || {}), drinks: log.days[dt]?.drinks ?? null, manualWorkout: !!log.days[dt]?.manualWorkout };
+      const sorted = Object.fromEntries(Object.entries(base).sort());
+      const r = await gh('data/log.json', { method: 'PUT', body: JSON.stringify({ message: 'log', content: enc({ days: sorted }), ...(remote.sha ? { sha: remote.sha } : {}) }) });
+      if (r.ok) {
+        sent.forEach(d => dirty.delete(d));
+        log = { days: sorted };
+        persist();
+        setStatus('SAVED', 'ok');
+        return;
+      }
+      if (r.status !== 409 && r.status !== 422) throw new Error(`PUT ${r.status}`);
+    }
+    throw new Error('conflict');
+  } catch (e) {
+    persist();
+    setStatus(e.auth ? 'TOKEN REJECTED' : 'OFFLINE. KEPT ON PHONE', 'bad');
+  } finally {
+    saving = false;
+    if (again) { again = false; push(); }
+  }
+}
+function setStatus(text, cls) {
+  status = { text, cls };
+  const el = $('#status');
+  if (el) { el.textContent = text; el.className = `status ${cls}`; }
+}
+
+/* ---------- actions ---------- */
+const before = () => snapshot(allDays(), cfg, today);
+function edit(date, patch) {
+  const prev = before();
+  const old = log.days[date]?.drinks;
+  log.days[date] = { ...(log.days[date] || {}), ...patch };
+  dirty.add(date);
+  persist();
+  const next = before();
+  render();
+  celebrate(prev, next, patch, old);
+  scheduleSave();
+}
+function celebrate(prev, next, patch, old) {
+  const gain = next.xp - prev.xp;
+  if (next.level > prev.level) { blip(SFX.level, 0.1); jump(); overlay('LEVEL UP!', `You hit level ${next.level}.`); return; }
+  if (next.active >= next.target && prev.active < prev.target) { blip(SFX.win, 0.1); jump(); overlay('QUEST CLEAR!', `${next.target} active days this week. +100 XP bonus.`); return; }
+  if (patch.drinks === 0) blip(SFX.zero, 0.09);
+  else if (patch.drinks !== undefined) blip(patch.drinks > (old ?? 0) ? SFX.down : SFX.tap);
+  else blip(gain > 0 ? SFX.win : SFX.down);
+  if (gain > 0) { toast(`+${gain} XP`); jump(); } else if (gain < 0) toast(`${gain} XP`);
+}
+const jump = () => { const h = $('.hero'); if (h) { h.classList.remove('jump'); void h.offsetWidth; h.classList.add('jump'); } };
+let toastTimer;
+function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), 1200); }
+function overlay(h, p) {
+  const o = $('#overlay');
+  o.innerHTML = `<div class="card box"><div class="stars">${spr(SPR.star)}${spr(SPR.star)}${spr(SPR.star)}</div><h2>${h}</h2><p>${p}</p><button class="go" id="ok">CONTINUE</button></div>`;
+  o.classList.remove('hidden');
+  $('#ok').onclick = () => o.classList.add('hidden');
+}
+
+/* ---------- render ---------- */
+const DOW = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+const MON = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+const label = s => { const [y, m, d] = s.split('-').map(Number); return `${DOW[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]} ${MON[m - 1]} ${d}`; };
+const LETTER = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+
+function hint(s, days) {
+  const y = addDays(today, -1);
+  if (view !== today) return 'EDITING A PAST DAY. XP COUNTS.';
+  if (!isLogged(days[y]) && y >= addDays(cfg.startDate, -2)) return 'YESTERDAY IS BLANK. TAP ◀ AND FILL IT IN.';
+  if (!isLogged(days[today])) return 'LOG TODAY\'S DRINKS FOR +10 XP.';
+  if (!isActive(days[today], cfg) && s.active < s.target) return 'MOVE 30 MIN FOR +30 XP.';
+  return 'DAY BANKED. NICE.';
+}
+
+function render() {
+  if (!token) return renderSetup();
+  const days = allDays();
+  const s = snapshot(days, cfg, today);
+  const d = days[view] || {};
+  const viewWs = weekStart(view);
+  const viewCap = capFor(viewWs, days, cfg, today);
+  const ceiling = ceilingFor(viewCap);
+  const pct = Math.max(0, Math.min(100, (s.drinksLeft / s.cap) * 100));
+  const over = s.drinksLeft < 0;
+  const hpCls = over ? 'over low' : pct > 50 ? '' : pct > 25 ? 'mid' : 'low';
+  const logged = isLogged(d);
+  const stravaOn = (d.stravaMinutes || 0) >= cfg.workoutMinMinutes;
+  const active = isActive(d, cfg);
+  const canBack = view > addDays(today, -30);
+  const stats = [['checkin', 'DAYS LOGGED', 'IN A ROW'], ['dry', 'DRY DAYS', 'IN A ROW'], ['quest', 'WEEKS', 'QUEST CLEAR']];
+
+  app.innerHTML = `
+    <section class="box top">
+      <div class="hero">${spr(SPR.hero)}</div>
+      <div class="title">
+        <h1>FITQUEST</h1>
+        <div class="lv"><span>${(cfg.name || 'PLAYER').toUpperCase()}</span><span>LV ${s.level}</span></div>
+        <div class="xp"><i style="width:${(s.into / s.size) * 100}%"></i></div>
+      </div>
+    </section>
+    <p class="hint ${view === today && !isLogged(days[today]) ? 'blink' : ''}">${hint(s, days)}</p>
+
+    <nav class="nav">
+      <button id="back" ${canBack ? '' : 'disabled'} aria-label="Previous day">◀</button>
+      <div class="date">${label(view)}<small>${view === today ? 'TODAY' : `<a id="jt" style="color:var(--blue)">BACK TO TODAY</a>`}</small></div>
+      <button id="fwd" ${view < today ? '' : 'disabled'} aria-label="Next day">▶</button>
+    </nav>
+
+    <section class="box">
+      <h2>DRINK BUDGET <span>WEEK CAP ${s.cap}</span></h2>
+      <div class="hp ${hpCls}"><i style="width:${over ? 0 : pct}%"></i></div>
+      <div class="hp-label"><span>${over ? `OVER BY ${-s.drinksLeft}` : `${s.drinksLeft} LEFT`}</span><span>${s.drinks} USED</span></div>
+      <div class="counter">
+        <button id="minus" aria-label="One fewer">-</button>
+        <div class="n">${logged ? d.drinks : '--'}<small>TODAY MAX ${ceiling}</small></div>
+        <button id="plus" aria-label="One more">+</button>
+      </div>
+      <button class="big ${logged && d.drinks === 0 ? 'go' : ''}" id="zero">${logged && d.drinks === 0 ? 'ZERO LOGGED ✓' : 'ZERO DRINKS +50 XP'}</button>
+    </section>
+
+    <section class="box">
+      <h2>QUEST: MOVE 30+ MIN <span>${s.active}/${s.target}</span></h2>
+      <div class="pips">
+        ${s.pips.map((p, i) => `<button class="pip ${p.future ? 'future' : ''} ${p.date === today ? 'today' : ''} ${p.date === view ? 'sel' : ''} ${p.active ? 'hit' : ''}" data-d="${p.date}" ${p.future ? 'disabled' : ''}>
+          ${p.active ? spr(SPR.star) : `<div class="dot ${p.logged ? 'on' : ''}"></div>`}<small>${LETTER[i]}</small></button>`).join('')}
+      </div>
+      <button class="big ${active && !stravaOn ? 'go' : ''}" id="moved" ${stravaOn ? 'disabled' : ''}>${stravaOn ? 'STRAVA LOGGED IT ✓' : active ? 'MOVED ✓ (TAP TO UNDO)' : 'I MOVED 30+ MIN +30 XP'}</button>
+      <p class="note">${d.stravaMinutes ? `STRAVA: ${d.stravaMinutes} MIN${d.activities?.length ? ' / ' + d.activities.join(' + ').toUpperCase() : ''}` : 'STRAVA CATCHES RIDES, RUNS AND ZWIFT. TAP FOR EVERYTHING ELSE.'}</p>
+    </section>
+
+    <section class="box">
+      <h2>STREAKS</h2>
+      <div class="streaks">
+        ${stats.map(([k, a, b]) => `<div>${spr(s.streaks[k] > 0 ? SPR.flame : SPR.heart, 28)}<b>${s.streaks[k]}</b><small>${a}<br>${b}</small></div>`).join('')}
+      </div>
+      <p class="note">SLIPS RESET STREAKS. THEY NEVER TAKE XP.</p>
+    </section>
+
+    <footer>
+      <span id="status" class="status ${status.cls}">${status.text}</span>
+      <span><button id="mute">${muted ? 'SOUND OFF' : 'SOUND ON'}</button> <button id="out">SIGN OUT</button></span>
+    </footer>`;
+
+  $('#back').onclick = () => { view = addDays(view, -1); render(); };
+  $('#fwd').onclick = () => { view = addDays(view, 1); render(); };
+  const jt = $('#jt'); if (jt) jt.onclick = () => { view = today; render(); };
+  $('#plus').onclick = () => edit(view, { drinks: (logged ? d.drinks : 0) + 1 });
+  $('#minus').onclick = () => edit(view, { drinks: Math.max(0, (logged ? d.drinks : 1) - 1) });
+  $('#zero').onclick = () => edit(view, { drinks: 0 });
+  $('#moved').onclick = () => edit(view, { manualWorkout: !d.manualWorkout });
+  document.querySelectorAll('.pip').forEach(b => (b.onclick = () => { view = b.dataset.d; render(); }));
+  $('#mute').onclick = () => { muted = !muted; store.set(LS.mute, muted); render(); blip(SFX.tap); };
+  $('#out').onclick = () => { if (confirm('Remove the token from this device?')) { store.del(LS.token); token = null; render(); } };
+}
+
+function renderSetup() {
+  app.innerHTML = `
+    <section class="box top"><div class="hero">${spr(SPR.hero)}</div><div class="title"><h1>FITQUEST</h1><div class="lv"><span>PRESS START</span></div></div></section>
+    <section class="box setup">
+      <h2>CONNECT SAVE FILE</h2>
+      <p>Paste your GitHub token. It stays in this browser only.</p>
+      <ol>
+        <li>GitHub → Settings → Developer settings → Fine-grained tokens</li>
+        <li>Repository access: only ${REPO}</li>
+        <li>Permission: Contents, read and write</li>
+      </ol>
+      ${setupError ? `<p class="err">${setupError}</p>` : ''}
+      <input id="tok" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_...">
+      <button class="big go" id="connect">START</button>
+    </section>`;
+  $('#connect').onclick = async () => {
+    const v = $('#tok').value.trim();
+    if (!v) return;
+    token = v;
+    $('#connect').textContent = 'LOADING...';
+    try { await pull(); store.set(LS.token, token); setupError = ''; today = todayIn(cfg.timezone); view = today; setStatus('SAVED', 'ok'); render(); blip(SFX.win, 0.1); }
+    catch (e) { token = null; setupError = e.auth ? 'TOKEN REJECTED. CHECK THE REPO AND PERMISSION.' : 'COULD NOT REACH THE REPO. CHECK THE NAME.'; renderSetup(); }
+  };
+}
+
+/* ---------- boot ---------- */
+async function refresh() {
+  if (!token) return;
+  try { if (dirty.size) await push(); await pull(); render(); setStatus(dirty.size ? 'OFFLINE. KEPT ON PHONE' : 'SAVED', dirty.size ? 'bad' : 'ok'); }
+  catch (e) { setStatus(e.auth ? 'TOKEN REJECTED' : 'OFFLINE. SHOWING LAST SAVE', 'bad'); }
+}
+render();
+refresh();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { const t = todayIn(cfg.timezone); if (t !== today) { today = t; view = t; } refresh(); } });
+window.addEventListener('online', refresh);

@@ -1,0 +1,100 @@
+// FitQuest rules. An identical copy lives in the public fitquest repo (core.mjs). Edit both.
+const pad = n => String(n).padStart(2, '0');
+const ymd = t => `${t.getUTCFullYear()}-${pad(t.getUTCMonth() + 1)}-${pad(t.getUTCDate())}`;
+const parse = s => { const [y, m, d] = s.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)); };
+
+export const addDays = (s, n) => { const t = parse(s); t.setUTCDate(t.getUTCDate() + n); return ymd(t); };
+export const dow = s => parse(s).getUTCDay(); // 0 = Sunday
+export const weekStart = s => addDays(s, -dow(s)); // weeks run Sunday to Saturday
+export const weekDates = s => Array.from({ length: 7 }, (_, i) => addDays(weekStart(s), i));
+export const todayIn = tz => new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+export const hourIn = tz => Number(new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', hourCycle: 'h23' }).format(new Date()));
+
+// A day is "logged" once drinks is a number. Zero counts. Blank does not.
+export const isLogged = d => !!d && Number.isInteger(d.drinks);
+export const isActive = (d, cfg) => !!d && (!!d.manualWorkout || (d.stravaMinutes || 0) >= cfg.workoutMinMinutes);
+
+export function weekDrinks(days, ws) {
+  let total = 0, logged = 0;
+  for (const dt of weekDates(ws)) {
+    const d = days[dt];
+    if (isLogged(d)) { total += d.drinks; logged++; }
+  }
+  return { total, logged };
+}
+export const weekActive = (days, ws, cfg) => weekDates(ws).filter(dt => isActive(days[dt], cfg)).length;
+
+// The cap steps down only after a fully logged, finished week at or under the cap.
+// Missing days earn no credit. Going over holds the cap; it never goes back up.
+export function capFor(ws, days, cfg, today) {
+  let cap = cfg.startCap;
+  for (let w = weekStart(cfg.startDate); w < ws; w = addDays(w, 7)) {
+    if (addDays(w, 6) >= today) break;
+    const { total, logged } = weekDrinks(days, w);
+    if (logged === 7 && total <= cap) cap = Math.max(cfg.floorCap, cap - cfg.step);
+  }
+  return cap;
+}
+export const ceilingFor = cap => Math.ceil(cap / 7);
+
+function streak(days, today, pred) {
+  let d = isLogged(days[today]) ? today : addDays(today, -1); // an unlogged today never breaks a streak
+  let n = 0;
+  while (pred(days[d])) { n++; d = addDays(d, -1); }
+  return n;
+}
+function questStreak(days, cfg, today) {
+  let ws = weekStart(today), n = 0;
+  if (weekActive(days, ws, cfg) >= cfg.workoutTarget) n++;
+  ws = addDays(ws, -7);
+  while (weekActive(days, ws, cfg) >= cfg.workoutTarget) { n++; ws = addDays(ws, -7); }
+  return n;
+}
+
+// XP only goes up. Slips reset streaks, never points.
+export function xpTotal(days, cfg, today) {
+  let xp = 0;
+  const weeks = new Set(), caps = {};
+  const cap = ws => (caps[ws] ??= capFor(ws, days, cfg, today));
+  for (const [dt, d] of Object.entries(days)) {
+    const ws = weekStart(dt);
+    weeks.add(ws);
+    if (isLogged(d)) {
+      xp += 10;
+      if (d.drinks === 0) xp += 40;
+      else if (d.drinks <= ceilingFor(cap(ws))) xp += 20;
+    }
+    if (isActive(d, cfg)) xp += 30;
+  }
+  for (const ws of weeks) {
+    if (weekActive(days, ws, cfg) >= cfg.workoutTarget) xp += 100;
+    const { total, logged } = weekDrinks(days, ws);
+    if (addDays(ws, 6) < today && logged === 7 && total <= cap(ws)) xp += 150;
+  }
+  return xp;
+}
+export const XP_PER_LEVEL = 250;
+export const levelOf = xp => ({ level: Math.floor(xp / XP_PER_LEVEL) + 1, into: xp % XP_PER_LEVEL, size: XP_PER_LEVEL });
+
+export function snapshot(days, cfg, today) {
+  const ws = weekStart(today);
+  const cap = capFor(ws, days, cfg, today);
+  const { total, logged } = weekDrinks(days, ws);
+  const xp = xpTotal(days, cfg, today);
+  return {
+    today, weekStart: ws, cap, ceiling: ceilingFor(cap),
+    drinks: total, drinksLeft: cap - total, loggedDays: logged,
+    active: weekActive(days, ws, cfg), target: cfg.workoutTarget,
+    daysLeft: 7 - dow(today), // including today
+    pips: weekDates(ws).map(dt => ({
+      date: dt, active: isActive(days[dt], cfg), logged: isLogged(days[dt]),
+      drinks: days[dt]?.drinks ?? null, future: dt > today,
+    })),
+    streaks: {
+      checkin: streak(days, today, isLogged),
+      dry: streak(days, today, d => isLogged(d) && d.drinks === 0),
+      quest: questStreak(days, cfg, today),
+    },
+    xp, ...levelOf(xp),
+  };
+}
