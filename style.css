@@ -40,7 +40,12 @@ h1, h2, p { margin: 0; font-weight: normal; }
 
 /* Header */
 .top { display: flex; gap: 14px; align-items: center; }
-.hero { width: 60px; height: 60px; flex: none; }
+.herowrap { flex: none; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.hero { width: 60px; height: 70px; }
+.hero svg { width: 100%; height: 100%; }
+.hero.glow svg, .bighero.glow svg { filter: drop-shadow(0 0 6px #ffcd75); }
+.badges { display: flex; gap: 6px; min-height: 16px; }
+.bighero { display: grid; place-items: center; }
 .hero.jump { animation: jump .45s steps(5); }
 @keyframes jump { 0%,100% { transform: translateY(0); } 40% { transform: translateY(-14px); } 60% { transform: translateY(-14px); } }
 .title { flex: 1; min-width: 0; }
@@ -91,6 +96,14 @@ button.big { width: 100%; padding: 16px 10px; font-size: 11px; }
 .pip .dot { width: 6px; height: 6px; background: var(--dim); }
 .pip .dot.on { background: var(--blue); }
 .note { color: var(--dim); font-size: 8px; line-height: 1.9; margin-top: 10px; }
+
+/* Savings */
+.saved { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; text-align: center; }
+.saved div { background: var(--panel-dark); padding: 12px 4px 10px; }
+.saved b { display: block; font-size: 16px; font-weight: normal; color: var(--green); }
+.saved b.neg { color: var(--orange); }
+.saved div:nth-child(n+3) b { color: var(--yellow); }
+.saved small { color: var(--dim); font-size: 7px; display: block; margin-top: 8px; }
 
 /* Streaks */
 .streaks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; text-align: center; }

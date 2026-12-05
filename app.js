@@ -1,4 +1,4 @@
-import { snapshot, addDays, todayIn, weekStart, isActive, isLogged, ceilingFor, capFor } from './core.mjs';
+import { snapshot, addDays, todayIn, weekStart, isActive, isLogged, ceilingFor, capFor, savings } from './core.mjs';
 
 const OWNER = 'mattlymanized';
 const REPO = 'fitquest-data';
@@ -14,20 +14,38 @@ const store = {
 };
 
 /* ---------- pixel sprites ---------- */
-const PAL = { '#': '#f4f4f4', r: '#b13e53', o: '#ef7d57', y: '#ffcd75', h: '#5d275d', s: '#ffcd75', E: '#1a1c2c', b: '#41a6f6', k: '#333c57', g: '#38b764', d: '#566c86' };
+const PAL = { '#': '#f4f4f4', r: '#b13e53', o: '#ef7d57', y: '#ffcd75', h: '#5d275d', s: '#ffcd75', E: '#1a1c2c', b: '#41a6f6', k: '#333c57', g: '#38b764', d: '#566c86', m: '#94b0c2' };
 const SPR = {
-  hero: ['....hhhh....', '...hhhhhh...', '...ssssss...', '...sEssEs...', '...ssssss...', '....bbbb....', '..bbbbbbbb..', '.s.bbbbbb.s.', '.s.bbbbbb.s.', '...bb..bb...', '...bb..bb...', '..kkk..kkk..'],
+  hero: ['............', '............', '....hhhh....', '...hhhhhh...', '...ssssss...', '...sEssEs...', '...ssssss...', '....bbbb....', '..bbbbbbbb..', '.s.bbbbbb.s.', '.s.bbbbbb.s.', '...bb..bb...', '...bb..bb...', '..kkk..kkk..'],
   heart: ['.rr..rr.', 'rrrrrrrr', 'rrrrrrrr', 'rrrrrrrr', '.rrrrrr.', '..rrrr..', '...rr...', '........'],
   flame: ['...o....', '...oo...', '..ooo.o.', '.oooooo.', '.ooyyoo.', 'ooyyyyoo', '.oyyyyo.', '..oooo..'],
   star: ['...yy...', '...yy...', 'yyyyyyyy', '.yyyyyy.', '..yyyy..', '.yyyyyy.', '.yy..yy.', 'yy....yy'],
+  trophy: ['yyyyyyyy', 'y.yyyy.y', 'y.yyyy.y', '.yyyyyy.', '..yyyy..', '...yy...', '..yyyy..', '.yyyyyy.'],
   boot: ['..bb....', '..bb....', '..bb....', '..bbbb..', '.bbbbbb.', 'bbbbbbbb', '........', '........'],
 };
 const spr = (rows, size) => {
   const w = rows[0].length, h = rows.length;
+  const dims = size ? `height="${size}" width="${Math.round((size * w) / h)}"` : '';
   let rects = '';
   rows.forEach((row, y) => [...row].forEach((c, x) => { if (PAL[c]) rects += `<rect x="${x}" y="${y}" width="1" height="1" fill="${PAL[c]}"/>`; }));
-  return `<svg viewBox="0 0 ${w} ${h}" ${size ? `width="${size}" height="${size}"` : ''} xmlns="http://www.w3.org/2000/svg">${rects}</svg>`;
+  return `<svg viewBox="0 0 ${w} ${h}" ${dims} xmlns="http://www.w3.org/2000/svg">${rects}</svg>`;
 };
+
+/* ---------- gear: the hero earns new pieces as levels go up ---------- */
+const GEAR = { 2: 'RED HEADBAND', 3: 'RUNNING SHOES', 4: 'HERO CAPE', 5: 'STEEL ARMOR', 7: 'PLUMED HELMET', 10: 'GOLD CROWN' };
+function heroRows(level) {
+  const g = SPR.hero.map(r => r.split(''));
+  const put = (x, y, c) => { g[y][x] = c; };
+  const span = (y, x0, x1, c) => { for (let x = x0; x <= x1; x++) put(x, y, c); };
+  if (level >= 2) { span(4, 3, 8, 'r'); put(9, 4, 'r'); put(10, 5, 'r'); }
+  if (level >= 3) { span(13, 2, 4, 'r'); span(13, 7, 9, 'r'); }
+  if (level >= 4) { put(2, 8, 'r'); put(9, 8, 'r'); for (const y of [11, 12, 13]) { put(5, y, 'r'); put(6, y, 'r'); } }
+  if (level >= 5) { span(9, 4, 7, 'm'); span(10, 4, 7, 'm'); put(5, 10, 'y'); put(6, 10, 'y'); }
+  if (level >= 7) { span(2, 4, 7, 'm'); span(3, 3, 8, 'm'); put(5, 1, 'r'); put(6, 1, 'r'); put(5, 2, 'r'); put(6, 2, 'r'); }
+  if (level >= 10) { span(3, 3, 8, 'h'); span(2, 3, 8, 'y'); for (const x of [3, 5, 6, 8]) put(x, 1, 'y'); put(5, 2, 'r'); put(6, 2, 'r'); }
+  return g.map(r => r.join(''));
+}
+const heroSvg = (level, size = 70) => spr(heroRows(level), size);
 
 /* ---------- sound (tiny square-wave blips) ---------- */
 let ac, muted = store.get(LS.mute, false);
@@ -48,7 +66,7 @@ const SFX = { tap: [440, 660], down: [330, 262], win: [523, 659, 784, 1047], lev
 
 /* ---------- state ---------- */
 let token = store.get(LS.token, null);
-let cfg = store.get(LS.cache, {}).cfg || { name: 'PLAYER', timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, startDate: '2026-12-07', startCap: 20, step: 2, floorCap: 7, workoutTarget: 4, workoutMinMinutes: 30 };
+let cfg = store.get(LS.cache, {}).cfg || { name: 'PLAYER', timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, startDate: '2026-12-07', startCap: 20, step: 2, floorCap: 7, workoutTarget: 4, workoutMinMinutes: 30, baselineWeekly: 25, pricePerDrink: 5, caloriesPerDrink: 200 };
 let log = store.get(LS.cache, {}).log || { days: {} };
 let strava = store.get(LS.cache, {}).strava || { days: {} };
 let dirty = new Set(store.get(LS.dirty, []));
@@ -142,7 +160,7 @@ function edit(date, patch) {
 }
 function celebrate(prev, next, patch, old) {
   const gain = next.xp - prev.xp;
-  if (next.level > prev.level) { blip(SFX.level, 0.1); jump(); overlay('LEVEL UP!', `You hit level ${next.level}.`); return; }
+  if (next.level > prev.level) { blip(SFX.level, 0.1); jump(); overlay('LEVEL UP!', GEAR[next.level] ? `LEVEL ${next.level}. NEW GEAR: ${GEAR[next.level]}.` : `LEVEL ${next.level}. KEEP GOING.`, next.level); return; }
   if (next.active >= next.target && prev.active < prev.target) { blip(SFX.win, 0.1); jump(); overlay('QUEST CLEAR!', `${next.target} active days this week. +100 XP bonus.`); return; }
   if (patch.drinks === 0) blip(SFX.zero, 0.09);
   else if (patch.drinks !== undefined) blip(patch.drinks > (old ?? 0) ? SFX.down : SFX.tap);
@@ -152,9 +170,10 @@ function celebrate(prev, next, patch, old) {
 const jump = () => { const h = $('.hero'); if (h) { h.classList.remove('jump'); void h.offsetWidth; h.classList.add('jump'); } };
 let toastTimer;
 function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), 1200); }
-function overlay(h, p) {
+function overlay(h, p, level) {
   const o = $('#overlay');
-  o.innerHTML = `<div class="card box"><div class="stars">${spr(SPR.star)}${spr(SPR.star)}${spr(SPR.star)}</div><h2>${h}</h2><p>${p}</p><button class="go" id="ok">CONTINUE</button></div>`;
+  const figure = level ? `<div class="bighero ${level >= 10 ? 'glow' : ''}">${heroSvg(level, 140)}</div>` : `<div class="stars">${spr(SPR.star)}${spr(SPR.star)}${spr(SPR.star)}</div>`;
+  o.innerHTML = `<div class="card box">${figure}<h2>${h}</h2><p>${p}</p><button class="go" id="ok">CONTINUE</button></div>`;
   o.classList.remove('hidden');
   $('#ok').onclick = () => o.classList.add('hidden');
 }
@@ -163,6 +182,8 @@ function overlay(h, p) {
 const DOW = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
 const MON = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
 const label = s => { const [y, m, d] = s.split('-').map(Number); return `${DOW[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]} ${MON[m - 1]} ${d}`; };
+const usd = n => `${n < 0 ? '-' : ''}$${Math.abs(Math.round(n)).toLocaleString()}`;
+const kcal = n => `${n < 0 ? '-' : ''}${Math.abs(Math.round(n)).toLocaleString()}`;
 const LETTER = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
 function hint(s, days) {
@@ -189,11 +210,17 @@ function render() {
   const stravaOn = (d.stravaMinutes || 0) >= cfg.workoutMinMinutes;
   const active = isActive(d, cfg);
   const canBack = view > addDays(today, -30);
+  const sv = savings(days, cfg, today);
+  const price = cfg.pricePerDrink ?? 5, cal = cfg.caloriesPerDrink ?? 200, per = (cfg.baselineWeekly ?? 25) / 7;
+  const gap = logged ? per - d.drinks : 0;
   const stats = [['checkin', 'DAYS LOGGED', 'IN A ROW'], ['dry', 'DRY DAYS', 'IN A ROW'], ['quest', 'WEEKS', 'QUEST CLEAR']];
 
   app.innerHTML = `
     <section class="box top">
-      <div class="hero">${spr(SPR.hero)}</div>
+      <div class="herowrap">
+        <div class="hero ${s.level >= 10 ? 'glow' : ''}">${heroSvg(s.level)}</div>
+        <div class="badges">${s.streaks.dry >= 3 || s.streaks.checkin >= 3 ? spr(SPR.flame, 16) : ''}${s.active >= s.target ? spr(SPR.trophy, 16) : ''}</div>
+      </div>
       <div class="title">
         <h1>FITQUEST</h1>
         <div class="lv"><span>${(cfg.name || 'PLAYER').toUpperCase()}</span><span>LV ${s.level}</span></div>
@@ -217,7 +244,19 @@ function render() {
         <div class="n">${logged ? d.drinks : '--'}<small>TODAY MAX ${ceiling}</small></div>
         <button id="plus" aria-label="One more">+</button>
       </div>
-      <button class="big ${logged && d.drinks === 0 ? 'go' : ''}" id="zero">${logged && d.drinks === 0 ? 'ZERO LOGGED ✓' : 'ZERO DRINKS +50 XP'}</button>
+      <button class="big ${logged && d.drinks === 0 ? 'go' : ''}" id="zero">${logged && d.drinks === 0 ? 'DRY DAY LOGGED ✓' : `DRY DAY +${usd(per * price)}`}</button>
+      <p class="note">${!logged ? 'NOT LOGGED YET. BLANK DAYS EARN NO SAVINGS.' : gap >= 0 ? `SAVED ${usd(gap * price)} AND ${kcal(gap * cal)} CAL THIS DAY` : `OVER BASELINE: ${usd(-gap * price)} AND ${kcal(-gap * cal)} CAL`}</p>
+    </section>
+
+    <section class="box">
+      <h2>SAVED <span>SINCE ${label(cfg.startDate)}</span></h2>
+      <div class="saved">
+        <div><b class="${sv.total.dollars < 0 ? 'neg' : ''}">${usd(sv.total.dollars)}</b><small>TOTAL</small></div>
+        <div><b class="${sv.week.dollars < 0 ? 'neg' : ''}">${usd(sv.week.dollars)}</b><small>THIS WEEK</small></div>
+        <div><b>${kcal(sv.total.calories)}</b><small>CAL TOTAL</small></div>
+        <div><b>${kcal(sv.week.calories)}</b><small>CAL THIS WEEK</small></div>
+      </div>
+      <p class="note">ESTIMATE: ${cfg.baselineWeekly ?? 25} DRINKS A WEEK BASELINE, $${price} AND ${cal} CAL EACH. ONLY LOGGED DAYS COUNT.</p>
     </section>
 
     <section class="box">
@@ -257,7 +296,7 @@ function render() {
 
 function renderSetup() {
   app.innerHTML = `
-    <section class="box top"><div class="hero">${spr(SPR.hero)}</div><div class="title"><h1>FITQUEST</h1><div class="lv"><span>PRESS START</span></div></div></section>
+    <section class="box top"><div class="herowrap"><div class="hero">${heroSvg(1)}</div></div><div class="title"><h1>FITQUEST</h1><div class="lv"><span>PRESS START</span></div></div></section>
     <section class="box setup">
       <h2>CONNECT SAVE FILE</h2>
       <p>Paste your GitHub token. It stays in this browser only.</p>

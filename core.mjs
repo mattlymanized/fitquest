@@ -98,3 +98,20 @@ export function snapshot(days, cfg, today) {
     xp, ...levelOf(xp),
   };
 }
+
+// Money and calories saved versus your starting baseline. Only days you log count.
+// A logged dry day banks baseline/7 drinks. Drinking over the daily baseline subtracts.
+export function savings(days, cfg, today) {
+  const per = (cfg.baselineWeekly ?? 25) / 7;
+  const price = cfg.pricePerDrink ?? 5, cal = cfg.caloriesPerDrink ?? 200;
+  const ws = weekStart(today);
+  let wk = 0, all = 0;
+  for (const [dt, d] of Object.entries(days)) {
+    if (!isLogged(d) || dt < cfg.startDate || dt > today) continue;
+    const gap = per - d.drinks;
+    all += gap;
+    if (dt >= ws) wk += gap;
+  }
+  const f = g => ({ drinks: g, dollars: g * price, calories: g * cal });
+  return { week: f(wk), total: f(all), perDay: f(per) };
+}
