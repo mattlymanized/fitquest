@@ -134,3 +134,22 @@ footer button { padding: 8px 10px; font-size: 8px; }
 .toast.show { transform: translate(-50%, 0); }
 
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* Flames */
+.flames { position: fixed; inset: 0; pointer-events: none; z-index: 55; overflow: hidden; }
+.fl { position: absolute; bottom: -48px; animation: rise 1.4s steps(14) forwards; }
+.fl svg { width: 100%; height: 100%; }
+@keyframes rise { 0% { transform: translateY(0); opacity: 1; } 75% { opacity: 1; } 100% { transform: translateY(-88vh); opacity: 0; } }
+
+/* Unicorn level-up */
+.sky { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.unicorn { position: absolute; top: 12vh; left: 0; animation: ride 2.6s steps(26) forwards; }
+.unicorn svg { width: 125px; height: 90px; }
+.trail { position: absolute; top: calc(12vh + 34px); left: 0; width: 0; animation: trail 2.6s steps(26) forwards; }
+.trail i { display: block; height: 7px; }
+.sp { position: absolute; animation: blink .7s steps(2) infinite; }
+.sp svg { width: 14px; height: 14px; }
+@keyframes ride { from { transform: translateX(-140px); } to { transform: translateX(calc(100vw + 20px)); } }
+@keyframes trail { from { width: 0; } to { width: 100vw; } }
+.overlay .card.late { animation: popin .3s steps(4) 1.1s both; }
+@keyframes popin { from { opacity: 0; transform: scale(.6); } to { opacity: 1; transform: scale(1); } }

@@ -161,21 +161,69 @@ function edit(date, patch) {
 function celebrate(prev, next, patch, old) {
   const gain = next.xp - prev.xp;
   if (next.level > prev.level) { blip(SFX.level, 0.1); jump(); overlay('LEVEL UP!', GEAR[next.level] ? `LEVEL ${next.level}. NEW GEAR: ${GEAR[next.level]}.` : `LEVEL ${next.level}. KEEP GOING.`, next.level); return; }
-  if (next.active >= next.target && prev.active < prev.target) { blip(SFX.win, 0.1); jump(); overlay('QUEST CLEAR!', `${next.target} active days this week. +100 XP bonus.`); return; }
+  if (next.active >= next.target && prev.active < prev.target) { blip(SFX.win, 0.1); jump(); overlay('QUEST CLEAR!', `${next.target} active days this week. +100 XP bonus.`, null, () => flames(34)); return; }
   if (patch.drinks === 0) blip(SFX.zero, 0.09);
   else if (patch.drinks !== undefined) blip(patch.drinks > (old ?? 0) ? SFX.down : SFX.tap);
   else blip(gain > 0 ? SFX.win : SFX.down);
   if (gain > 0) { toast(`+${gain} XP`); jump(); } else if (gain < 0) toast(`${gain} XP`);
+  // Flames for anything worth celebrating. Dry days and workouts get the big burst.
+  const boost = next.streaks.dry >= 7 || next.streaks.checkin >= 7 ? 10 : 0;
+  if (patch.drinks === 0 && old !== 0) flames(26 + boost);
+  else if (patch.manualWorkout === true) flames(26 + boost);
+  else if (patch.drinks !== undefined && patch.drinks > 0 && old == null && patch.drinks <= ceilingFor(next.cap)) flames(12 + boost);
 }
+
+function flames(n) {
+  const layer = document.createElement('div');
+  layer.className = 'flames';
+  for (let i = 0; i < n; i++) {
+    const size = 20 + Math.floor(Math.random() * 5) * 6;
+    const f = document.createElement('div');
+    f.className = 'fl';
+    f.style.cssText = `left:${Math.random() * 96}%;width:${size}px;height:${size}px;animation-duration:${0.9 + Math.random() * 0.9}s;animation-delay:${Math.random() * 0.4}s`;
+    f.innerHTML = spr(SPR.flame, size);
+    layer.appendChild(f);
+  }
+  document.body.appendChild(layer);
+  setTimeout(() => layer.remove(), 2600);
+}
+
+// An original pixel unicorn, two gallop frames.
+function unicornRows(frame) {
+  const W = 18, H = 13;
+  const g = Array.from({ length: H }, () => Array(W).fill('.'));
+  const box = (x, y, w, h, c) => { for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) g[j][i] = c; };
+  box(3, 5, 9, 4, '#'); box(10, 3, 3, 4, '#'); box(12, 2, 4, 3, '#'); box(15, 3, 2, 2, '#');
+  g[0][14] = 'y'; g[1][14] = 'y'; g[1][12] = '#'; g[3][14] = 'E';
+  g[2][11] = 'b'; g[3][10] = 'r'; g[4][10] = 'o'; g[5][10] = 'y'; g[6][10] = 'g';
+  [[2, 5, 'r'], [1, 5, 'r'], [0, 6, 'o'], [1, 6, 'o'], [2, 6, 'y'], [0, 7, 'g'], [1, 7, 'g'], [2, 7, 'b'], [1, 8, 'b']].forEach(([x, y, c]) => (g[y][x] = c));
+  const legs = frame === 0
+    ? [[11, 9], [12, 10], [13, 11], [10, 9], [10, 10], [10, 11], [3, 9], [2, 10], [1, 11], [5, 9], [5, 10], [5, 11]]
+    : [[11, 9], [11, 10], [11, 11], [9, 9], [8, 10], [8, 11], [3, 9], [3, 10], [3, 11], [5, 9], [6, 10], [7, 11]];
+  legs.forEach(([x, y], i) => (g[y][x] = i % 3 === 2 ? 'd' : '#'));
+  return g.map(r => r.join(''));
+}
+const RAINBOW = ['#b13e53', '#ef7d57', '#ffcd75', '#38b764', '#41a6f6', '#7a5fd6'];
 const jump = () => { const h = $('.hero'); if (h) { h.classList.remove('jump'); void h.offsetWidth; h.classList.add('jump'); } };
 let toastTimer;
 function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), 1200); }
-function overlay(h, p, level) {
+let uniTimer;
+function overlay(h, p, level, after) {
   const o = $('#overlay');
   const figure = level ? `<div class="bighero ${level >= 10 ? 'glow' : ''}">${heroSvg(level, 140)}</div>` : `<div class="stars">${spr(SPR.star)}${spr(SPR.star)}${spr(SPR.star)}</div>`;
-  o.innerHTML = `<div class="card box">${figure}<h2>${h}</h2><p>${p}</p><button class="go" id="ok">CONTINUE</button></div>`;
+  const scene = level ? `<div class="sky">
+      ${Array.from({ length: 14 }, () => `<span class="sp" style="left:${Math.random() * 94}%;top:${Math.random() * 90}%;animation-delay:${Math.random() * 1.2}s">${spr(SPR.star, 14)}</span>`).join('')}
+      <div class="trail">${RAINBOW.map(c => `<i style="background:${c}"></i>`).join('')}</div>
+      <div class="unicorn" id="uni"></div></div>` : '';
+  o.innerHTML = `${scene}<div class="card box ${level ? 'late' : ''}">${figure}<h2>${h}</h2><p>${p}</p><button class="go" id="ok">CONTINUE</button></div>`;
   o.classList.remove('hidden');
-  $('#ok').onclick = () => o.classList.add('hidden');
+  clearInterval(uniTimer);
+  if (level) {
+    let fr = 0;
+    const draw = () => { const u = $('#uni'); if (u) u.innerHTML = spr(unicornRows(fr ^= 1), 96); };
+    draw(); uniTimer = setInterval(draw, 140); setTimeout(() => clearInterval(uniTimer), 2800);
+  }
+  $('#ok').onclick = () => { clearInterval(uniTimer); o.classList.add('hidden'); if (after) after(); };
 }
 
 /* ---------- render ---------- */
