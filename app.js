@@ -3,7 +3,7 @@ import { snapshot, addDays, todayIn, weekStart, isActive, isLogged, ceilingFor, 
 const OWNER = 'mattlymanized';
 const REPO = 'fitquest-data';
 const API = `https://api.github.com/repos/${OWNER}/${REPO}/contents/`;
-const LS = { token: 'fq.token', cache: 'fq.cache', dirty: 'fq.dirty', mute: 'fq.mute' };
+const LS = { token: 'fq.token', cache: 'fq.cache', dirty: 'fq.dirty', mute: 'fq.mute', hit: 'fq.hit' };
 
 const $ = s => document.querySelector(s);
 const app = $('#app');
@@ -20,6 +20,7 @@ const SPR = {
   heart: ['.rr..rr.', 'rrrrrrrr', 'rrrrrrrr', 'rrrrrrrr', '.rrrrrr.', '..rrrr..', '...rr...', '........'],
   flame: ['...o....', '...oo...', '..ooo.o.', '.oooooo.', '.ooyyoo.', 'ooyyyyoo', '.oyyyyo.', '..oooo..'],
   star: ['...yy...', '...yy...', 'yyyyyyyy', '.yyyyyy.', '..yyyy..', '.yyyyyy.', '.yy..yy.', 'yy....yy'],
+  mug: ['.##.###.##..', '##########..', '##########..', 'yyyyyyyyyymm', 'yEEyyyyEEy.m', 'yyEEyyEEyy.m', 'yyyyyyyyyy.m', 'yyEEEEEEyy.m', 'yy#E#E#Eyy.m', 'yyyyyyyyyymm', 'oooooooooo..', 'oooooooooo..', '..kk....kk..', '..kk....kk..'],
   trophy: ['yyyyyyyy', 'y.yyyy.y', 'y.yyyy.y', '.yyyyyy.', '..yyyy..', '...yy...', '..yyyy..', '.yyyyyy.'],
   boot: ['..bb....', '..bb....', '..bb....', '..bbbb..', '.bbbbbb.', 'bbbbbbbb', '........', '........'],
 };
@@ -62,7 +63,7 @@ function blip(freqs, dur = 0.08) {
     }
   } catch {}
 }
-const SFX = { tap: [440, 660], down: [330, 262], win: [523, 659, 784, 1047], level: [392, 523, 659, 784, 1047, 1319], zero: [523, 784, 1047] };
+const SFX = { hit: [110, 82], tap: [440, 660], down: [330, 262], win: [523, 659, 784, 1047], level: [392, 523, 659, 784, 1047, 1319], zero: [523, 784, 1047] };
 
 /* ---------- state ---------- */
 let token = store.get(LS.token, null);
@@ -155,11 +156,16 @@ function edit(date, patch) {
   persist();
   const next = before();
   render();
-  celebrate(prev, next, patch, old);
+  celebrate(prev, next, patch, old, date);
   scheduleSave();
 }
-function celebrate(prev, next, patch, old) {
+function celebrate(prev, next, patch, old, date) {
   const gain = next.xp - prev.xp;
+  // The 5th drink of a day crosses the line. The mug hits once per day, no XP lost.
+  if (patch.drinks > 4 && (old ?? 0) <= 4) {
+    const done = store.get(LS.hit, {});
+    if (!done[date]) { done[date] = 1; store.set(LS.hit, done); hitScene(patch.drinks, next.level); return; }
+  }
   if (next.level > prev.level) { blip(SFX.level, 0.1); jump(); overlay('LEVEL UP!', GEAR[next.level] ? `LEVEL ${next.level}. NEW GEAR: ${GEAR[next.level]}.` : `LEVEL ${next.level}. KEEP GOING.`, next.level); return; }
   if (next.active >= next.target && prev.active < prev.target) { blip(SFX.win, 0.1); jump(); overlay('QUEST CLEAR!', `${next.target} active days this week. +100 XP bonus.`, null, () => flames(34)); return; }
   if (patch.drinks === 0) blip(SFX.zero, 0.09);
@@ -171,6 +177,32 @@ function celebrate(prev, next, patch, old) {
   if (patch.drinks === 0 && old !== 0) flames(26 + boost);
   else if (patch.manualWorkout === true) flames(26 + boost);
   else if (patch.drinks !== undefined && patch.drinks > 0 && old == null && patch.drinks <= ceilingFor(next.cap)) flames(12 + boost);
+}
+
+function hitScene(n, level) {
+  blip(SFX.hit, 0.13);
+  try { navigator.vibrate?.([90, 50, 140]); } catch {}
+  const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const W = window.innerWidth;
+  const el = document.createElement('div');
+  el.className = 'hitscene';
+  el.innerHTML = `<div class="hs-flash"></div><div class="hs-hero">${heroSvg(level, 112)}</div><div class="hs-mug">${spr(SPR.mug, 112)}</div><p class="hs-msg ${reduced ? 'on' : ''}">OUCH. ${n} DRINKS.<br>OVER THE 4 A DAY LINE.</p>`;
+  document.body.appendChild(el);
+  el.onclick = () => el.remove();
+  if (reduced) { setTimeout(() => el.remove(), 2400); return; }
+  const mug = el.querySelector('.hs-mug'), hero = el.querySelector('.hs-hero'), flash = el.querySelector('.hs-flash');
+  const heroX = Math.round(W * 0.14), dist = W - heroX - 90;
+  mug.style.left = `${W}px`;
+  mug.animate([{ transform: 'translateX(0)' }, { transform: `translateX(-${dist}px)` }], { duration: 600, easing: 'steps(8)', fill: 'forwards' });
+  setTimeout(() => {
+    $('#app').animate([{ transform: 'translateX(0)' }, { transform: 'translateX(-9px)' }, { transform: 'translateX(9px)' }, { transform: 'translateX(-6px)' }, { transform: 'translateX(6px)' }, { transform: 'translateX(0)' }], { duration: 320, easing: 'steps(6)' });
+    flash.animate([{ opacity: 0.55 }, { opacity: 0 }], { duration: 360, easing: 'steps(4)' });
+    hero.animate([{ opacity: 1 }, { opacity: 0.15 }, { opacity: 1 }], { duration: 160, iterations: 6 });
+    hero.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(-16px)' }, { transform: 'translateX(0)' }], { duration: 520, easing: 'steps(6)' });
+    mug.animate([{ transform: `translateX(-${dist}px)` }, { transform: `translate(-${dist - 40}px, -46px) rotate(18deg)` }, { transform: 'translateX(0)' }], { duration: 760, easing: 'steps(9)', fill: 'forwards' });
+  }, 600);
+  setTimeout(() => el.querySelector('.hs-msg').classList.add('on'), 1000);
+  setTimeout(() => el.remove(), 3200);
 }
 
 function flames(n) {
@@ -266,7 +298,7 @@ function render() {
   app.innerHTML = `
     <section class="box top">
       <div class="herowrap">
-        <div class="hero ${s.level >= 10 ? 'glow' : ''}">${heroSvg(s.level)}</div>
+        <div class="hero ${s.level >= 10 ? 'glow' : ''}">${heroSvg(s.level)}${(days[today]?.drinks ?? 0) > 4 ? `<div class="dizzy">${spr(SPR.star, 12)}${spr(SPR.star, 12)}</div>` : ''}</div>
         <div class="badges">${s.streaks.dry >= 3 || s.streaks.checkin >= 3 ? spr(SPR.flame, 16) : ''}${s.active >= s.target ? spr(SPR.trophy, 16) : ''}</div>
       </div>
       <div class="title">
@@ -289,7 +321,7 @@ function render() {
       <div class="hp-label"><span>${over ? `OVER BY ${-s.drinksLeft}` : `${s.drinksLeft} LEFT`}</span><span>${s.drinks} USED</span></div>
       <div class="counter">
         <button id="minus" aria-label="One fewer">-</button>
-        <div class="n">${logged ? d.drinks : '--'}<small>TODAY MAX ${ceiling}</small></div>
+        <div class="n ${logged && d.drinks > 4 ? 'bad' : ''}">${logged ? d.drinks : '--'}<small>TODAY MAX ${ceiling}</small></div>
         <button id="plus" aria-label="One more">+</button>
       </div>
       <button class="big ${logged && d.drinks === 0 ? 'go' : ''}" id="zero">${logged && d.drinks === 0 ? 'DRY DAY LOGGED ✓' : `DRY DAY +${usd(per * price)}`}</button>
