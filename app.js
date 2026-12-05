@@ -1,9 +1,9 @@
-import { snapshot, addDays, todayIn, weekStart, isActive, isLogged, ceilingFor, capFor, savings } from './core.mjs';
+import { snapshot, addDays, todayIn, weekStart, isActive, isLogged, ceilingFor, capFor, savings, applyRun } from './core.mjs';
 
 const OWNER = 'mattlymanized';
 const REPO = 'fitquest-data';
 const API = `https://api.github.com/repos/${OWNER}/${REPO}/contents/`;
-const LS = { token: 'fq.token', cache: 'fq.cache', dirty: 'fq.dirty', mute: 'fq.mute', hit: 'fq.hit' };
+const LS = { token: 'fq.token', cache: 'fq.cache', dirty: 'fq.dirty', mute: 'fq.mute', hit: 'fq.hit', metaDirty: 'fq.metaDirty' };
 
 const $ = s => document.querySelector(s);
 const app = $('#app');
@@ -67,7 +67,10 @@ const SFX = { hit: [110, 82], tap: [440, 660], down: [330, 262], win: [523, 659,
 
 /* ---------- state ---------- */
 let token = store.get(LS.token, null);
-let cfg = store.get(LS.cache, {}).cfg || { name: 'PLAYER', timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, startDate: '2026-12-07', startCap: 20, step: 2, floorCap: 7, workoutTarget: 4, workoutMinMinutes: 30, baselineWeekly: 25, pricePerDrink: 5, caloriesPerDrink: 200 };
+let baseCfg = store.get(LS.cache, {}).cfg || { name: 'PLAYER', timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, startDate: '2026-12-07', startCap: 20, step: 2, floorCap: 7, workoutTarget: 4, workoutMinMinutes: 30, baselineWeekly: 25, pricePerDrink: 5, caloriesPerDrink: 200 };
+let meta = store.get(LS.cache, {}).meta || { run: null, history: [] };
+let metaDirty = store.get(LS.metaDirty, false);
+let cfg = applyRun(baseCfg, {}, meta).cfg;
 let log = store.get(LS.cache, {}).log || { days: {} };
 let strava = store.get(LS.cache, {}).strava || { days: {} };
 let dirty = new Set(store.get(LS.dirty, []));
@@ -79,9 +82,9 @@ let setupError = '';
 const allDays = () => {
   const out = {};
   for (const k of new Set([...Object.keys(log.days), ...Object.keys(strava.days)])) out[k] = { ...(log.days[k] || {}), ...(strava.days[k] || {}) };
-  return out;
+  return meta.run?.start ? applyRun(baseCfg, out, meta).days : out;
 };
-const persist = () => { store.set(LS.cache, { cfg, log, strava }); store.set(LS.dirty, [...dirty]); };
+const persist = () => { store.set(LS.cache, { cfg: baseCfg, log, strava, meta }); store.set(LS.dirty, [...dirty]); store.set(LS.metaDirty, metaDirty); };
 
 /* ---------- GitHub storage ---------- */
 const gh = (path, opts = {}) => fetch(API + path, {
@@ -100,7 +103,9 @@ async function getFile(path) {
 }
 async function pull() {
   const [l, s, c] = await Promise.all([getFile('data/log.json'), getFile('data/strava.json'), getFile('config.json')]);
-  if (c.json) cfg = c.json;
+  if (c.json) baseCfg = c.json;
+  if (!metaDirty) meta = { run: l.json?.run ?? null, history: l.json?.history ?? [] };
+  cfg = applyRun(baseCfg, {}, meta).cfg;
   strava = s.json || { days: {} };
   const remote = l.json?.days || {};
   for (const dt of dirty) remote[dt] = { ...(remote[dt] || {}), drinks: log.days[dt]?.drinks ?? null, manualWorkout: !!log.days[dt]?.manualWorkout };
@@ -111,7 +116,7 @@ async function pull() {
 let saving = false, again = false, saveTimer;
 const scheduleSave = () => { clearTimeout(saveTimer); setStatus('SAVING...', ''); saveTimer = setTimeout(push, 700); };
 async function push() {
-  if (!dirty.size || !token) return;
+  if ((!dirty.size && !metaDirty) || !token) return;
   if (saving) { again = true; return; }
   saving = true;
   try {
@@ -121,9 +126,10 @@ async function push() {
       const sent = [...dirty];
       for (const dt of sent) base[dt] = { ...(base[dt] || {}), drinks: log.days[dt]?.drinks ?? null, manualWorkout: !!log.days[dt]?.manualWorkout };
       const sorted = Object.fromEntries(Object.entries(base).sort());
-      const r = await gh('data/log.json', { method: 'PUT', body: JSON.stringify({ message: 'log', content: enc({ days: sorted }), ...(remote.sha ? { sha: remote.sha } : {}) }) });
+      const r = await gh('data/log.json', { method: 'PUT', body: JSON.stringify({ message: 'log', content: enc({ ...(remote.json || {}), days: sorted, ...(metaDirty ? { run: meta.run, history: meta.history } : {}) }), ...(remote.sha ? { sha: remote.sha } : {}) }) });
       if (r.ok) {
         sent.forEach(d => dirty.delete(d));
+        metaDirty = false;
         log = { days: sorted };
         persist();
         setStatus('SAVED', 'ok');
@@ -258,18 +264,52 @@ function overlay(h, p, level, after) {
   $('#ok').onclick = () => { clearInterval(uniTimer); o.classList.add('hidden'); if (after) after(); };
 }
 
+/* ---------- reset: archive this run, start the next ---------- */
+function confirmReset() {
+  const days = allDays();
+  const n = meta.run?.number ?? 1;
+  const o = $('#overlay');
+  o.innerHTML = `<div class="card box"><h2>START OVER?</h2>
+    <p>RUN ${n} ENDS TODAY AND GOES INTO YOUR HISTORY. NOTHING IS DELETED.</p>
+    <p>RUN ${n + 1} STARTS NOW: LEVEL 1, NO GEAR, CAP BACK TO ${baseCfg.startCap}, SAVINGS AT $0.</p>
+    <button class="warn" id="yes">START OVER</button><button id="no">KEEP GOING</button></div>`;
+  o.classList.remove('hidden');
+  let armed = false, t;
+  $('#no').onclick = () => { clearTimeout(t); o.classList.add('hidden'); };
+  $('#yes').onclick = () => {
+    if (!armed) { armed = true; $('#yes').textContent = 'TAP AGAIN TO CONFIRM'; t = setTimeout(() => { armed = false; const y = $('#yes'); if (y) y.textContent = 'START OVER'; }, 4000); return; }
+    clearTimeout(t);
+    resetRun(days);
+  };
+}
+function resetRun(days) {
+  const s = snapshot(days, cfg, today), sv = savings(days, cfg, today);
+  const vals = Object.values(days);
+  const num = meta.run?.number ?? 1;
+  const entry = { run: num, start: cfg.startDate, end: today, level: s.level, xp: s.xp, dollars: Math.round(sv.total.dollars), calories: Math.round(sv.total.calories), daysLogged: vals.filter(isLogged).length, dryDays: vals.filter(d => isLogged(d) && d.drinks === 0).length };
+  meta = { run: { start: today, number: num + 1 }, history: [...(meta.history || []), entry] };
+  metaDirty = true;
+  cfg = applyRun(baseCfg, {}, meta).cfg;
+  view = today;
+  persist();
+  render();
+  scheduleSave();
+  overlay(`RUN ${num + 1} BEGINS`, 'FRESH START. SAME HERO. THE LAST RUN STAYS ON THE RECORD.');
+}
+
 /* ---------- render ---------- */
 const DOW = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
 const MON = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
 const label = s => { const [y, m, d] = s.split('-').map(Number); return `${DOW[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]} ${MON[m - 1]} ${d}`; };
 const usd = n => `${n < 0 ? '-' : ''}$${Math.abs(Math.round(n)).toLocaleString()}`;
 const kcal = n => `${n < 0 ? '-' : ''}${Math.abs(Math.round(n)).toLocaleString()}`;
+const short = s => { const [, m, d] = s.split('-').map(Number); return `${MON[m - 1]} ${d}`; };
 const LETTER = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
 function hint(s, days) {
   const y = addDays(today, -1);
   if (view !== today) return 'EDITING A PAST DAY. XP COUNTS.';
-  if (!isLogged(days[y]) && y >= addDays(cfg.startDate, -2)) return 'YESTERDAY IS BLANK. TAP ◀ AND FILL IT IN.';
+  if (!isLogged(days[y]) && y >= cfg.startDate) return 'YESTERDAY IS BLANK. TAP ◀ AND FILL IT IN.';
   if (!isLogged(days[today])) return 'LOG TODAY\'S DRINKS FOR +10 XP.';
   if (!isActive(days[today], cfg) && s.active < s.target) return 'MOVE 30 MIN FOR +30 XP.';
   return 'DAY BANKED. NICE.';
@@ -289,8 +329,8 @@ function render() {
   const logged = isLogged(d);
   const stravaOn = (d.stravaMinutes || 0) >= cfg.workoutMinMinutes;
   const active = isActive(d, cfg);
-  const canBack = view > addDays(today, -30);
-  const sv = savings(days, cfg, today);
+  const canBack = view > addDays(today, -30) && (!meta.run?.start || view > meta.run.start);
+  const sv = savings(days, cfg, today, view);
   const price = cfg.pricePerDrink ?? 5, cal = cfg.caloriesPerDrink ?? 200, per = (cfg.baselineWeekly ?? 25) / 7;
   const gap = logged ? per - d.drinks : 0;
   const stats = [['checkin', 'DAYS LOGGED', 'IN A ROW'], ['dry', 'DRY DAYS', 'IN A ROW'], ['quest', 'WEEKS', 'QUEST CLEAR']];
@@ -303,7 +343,7 @@ function render() {
       </div>
       <div class="title">
         <h1>FITQUEST</h1>
-        <div class="lv"><span>${(cfg.name || 'PLAYER').toUpperCase()}</span><span>LV ${s.level}</span></div>
+        <div class="lv"><span>${(cfg.name || 'PLAYER').toUpperCase()}${meta.run?.number > 1 ? ` · RUN ${meta.run.number}` : ''}</span><span>LV ${s.level}</span></div>
         <div class="xp"><i style="width:${(s.into / s.size) * 100}%"></i></div>
       </div>
     </section>
@@ -331,10 +371,9 @@ function render() {
     <section class="box">
       <h2>SAVED <span>SINCE ${label(cfg.startDate)}</span></h2>
       <div class="saved">
-        <div><b class="${sv.total.dollars < 0 ? 'neg' : ''}">${usd(sv.total.dollars)}</b><small>TOTAL</small></div>
-        <div><b class="${sv.week.dollars < 0 ? 'neg' : ''}">${usd(sv.week.dollars)}</b><small>THIS WEEK</small></div>
-        <div><b>${kcal(sv.total.calories)}</b><small>CAL TOTAL</small></div>
-        <div><b>${kcal(sv.week.calories)}</b><small>CAL THIS WEEK</small></div>
+        <small class="col">${view === today ? 'TODAY' : label(view)}</small><small class="col">THIS WEEK</small><small class="col">SINCE START</small>
+        ${['day', 'week', 'total'].map(k => `<b class="${sv[k].dollars < 0 ? 'neg' : ''}">${usd(sv[k].dollars)}</b>`).join('')}
+        ${['day', 'week', 'total'].map(k => `<b class="cal ${sv[k].calories < 0 ? 'neg' : ''}">${kcal(sv[k].calories)}<i>CAL</i></b>`).join('')}
       </div>
       <p class="note">ESTIMATE: ${cfg.baselineWeekly ?? 25} DRINKS A WEEK BASELINE, $${price} AND ${cal} CAL EACH. ONLY LOGGED DAYS COUNT.</p>
     </section>
@@ -357,9 +396,16 @@ function render() {
       <p class="note">SLIPS RESET STREAKS. THEY NEVER TAKE XP.</p>
     </section>
 
+    ${meta.history?.length ? `<section class="box">
+      <h2>PAST RUNS</h2>
+      ${meta.history.map(h => `<p class="run"><b>RUN ${h.run}</b> ${short(h.start)} - ${short(h.end)}<br>LV ${h.level} · ${usd(h.dollars)} SAVED · ${kcal(h.calories)} CAL · ${h.dryDays} DRY DAYS</p>`).join('')}
+    </section>` : ''}
     <footer>
       <span id="status" class="status ${status.cls}">${status.text}</span>
       <span><button id="mute">${muted ? 'SOUND OFF' : 'SOUND ON'}</button> <button id="out">SIGN OUT</button></span>
+    </footer>
+    <footer class="sub">
+      <span>NEED A FRESH START?</span><button id="reset">RESET RUN</button>
     </footer>`;
 
   $('#back').onclick = () => { view = addDays(view, -1); render(); };
@@ -371,6 +417,7 @@ function render() {
   $('#moved').onclick = () => edit(view, { manualWorkout: !d.manualWorkout });
   document.querySelectorAll('.pip').forEach(b => (b.onclick = () => { view = b.dataset.d; render(); }));
   $('#mute').onclick = () => { muted = !muted; store.set(LS.mute, muted); render(); blip(SFX.tap); };
+  $('#reset').onclick = confirmReset;
   $('#out').onclick = () => { if (confirm('Remove the token from this device?')) { store.del(LS.token); token = null; render(); } };
 }
 

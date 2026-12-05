@@ -22,6 +22,16 @@ export function weekDrinks(days, ws) {
   }
   return { total, logged };
 }
+// Days in a week that count toward the run. A run that starts mid-week has a short first week.
+export const weekNeed = (ws, cfg) => weekDates(ws).filter(dt => dt >= cfg.startDate).length;
+
+// A reset starts a new run: days before the run start drop out of every calculation (they stay in the log).
+export function applyRun(cfg, days, meta) {
+  const start = meta?.run?.start;
+  if (!start) return { cfg, days };
+  return { cfg: { ...cfg, startDate: start }, days: Object.fromEntries(Object.entries(days).filter(([dt]) => dt >= start)) };
+}
+
 export const weekActive = (days, ws, cfg) => weekDates(ws).filter(dt => isActive(days[dt], cfg)).length;
 
 // The cap steps down only after a fully logged, finished week at or under the cap.
@@ -31,7 +41,7 @@ export function capFor(ws, days, cfg, today) {
   for (let w = weekStart(cfg.startDate); w < ws; w = addDays(w, 7)) {
     if (addDays(w, 6) >= today) break;
     const { total, logged } = weekDrinks(days, w);
-    if (logged === 7 && total <= cap) cap = Math.max(cfg.floorCap, cap - cfg.step);
+    if (logged >= weekNeed(w, cfg) && total <= cap) cap = Math.max(cfg.floorCap, cap - cfg.step);
   }
   return cap;
 }
@@ -69,7 +79,7 @@ export function xpTotal(days, cfg, today) {
   for (const ws of weeks) {
     if (weekActive(days, ws, cfg) >= cfg.workoutTarget) xp += 100;
     const { total, logged } = weekDrinks(days, ws);
-    if (addDays(ws, 6) < today && logged === 7 && total <= cap(ws)) xp += 150;
+    if (addDays(ws, 6) < today && addDays(ws, 6) >= cfg.startDate && logged >= weekNeed(ws, cfg) && total <= cap(ws)) xp += 150;
   }
   return xp;
 }
@@ -101,7 +111,7 @@ export function snapshot(days, cfg, today) {
 
 // Money and calories saved versus your starting baseline. Only days you log count.
 // A logged dry day banks baseline/7 drinks. Drinking over the daily baseline subtracts.
-export function savings(days, cfg, today) {
+export function savings(days, cfg, today, date = today) {
   const per = (cfg.baselineWeekly ?? 25) / 7;
   const price = cfg.pricePerDrink ?? 5, cal = cfg.caloriesPerDrink ?? 200;
   const ws = weekStart(today);
@@ -113,5 +123,6 @@ export function savings(days, cfg, today) {
     if (dt >= ws) wk += gap;
   }
   const f = g => ({ drinks: g, dollars: g * price, calories: g * cal });
-  return { week: f(wk), total: f(all), perDay: f(per) };
+  const day = isLogged(days[date]) && date >= cfg.startDate ? per - days[date].drinks : 0;
+  return { day: f(day), week: f(wk), total: f(all), perDay: f(per) };
 }

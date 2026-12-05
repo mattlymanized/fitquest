@@ -100,12 +100,12 @@ button.big { width: 100%; padding: 16px 10px; font-size: 11px; }
 .note { color: var(--dim); font-size: 8px; line-height: 1.9; margin-top: 10px; }
 
 /* Savings */
-.saved { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; text-align: center; }
-.saved div { background: var(--panel-dark); padding: 12px 4px 10px; }
-.saved b { display: block; font-size: 16px; font-weight: normal; color: var(--green); }
+.saved { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; }
+.saved .col { color: var(--dim); font-size: 7px; line-height: 1.6; align-self: end; }
+.saved b { display: block; background: var(--panel-dark); padding: 14px 2px 12px; font-size: 13px; font-weight: normal; color: var(--green); }
+.saved b.cal { color: var(--yellow); }
 .saved b.neg { color: var(--orange); }
-.saved div:nth-child(n+3) b { color: var(--yellow); }
-.saved small { color: var(--dim); font-size: 7px; display: block; margin-top: 8px; }
+.saved b i { display: block; font-style: normal; font-size: 7px; color: var(--dim); margin-top: 6px; }
 
 /* Streaks */
 .streaks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; text-align: center; }
@@ -165,3 +165,9 @@ footer button { padding: 8px 10px; font-size: 8px; }
 .hs-mug { position: absolute; top: 30%; width: 96px; height: 112px; }
 .hs-msg { position: absolute; left: 0; right: 0; top: 56%; text-align: center; color: var(--yellow); line-height: 2.1; padding: 0 16px; opacity: 0; }
 .hs-msg.on { opacity: 1; }
+
+.run { color: var(--ink); line-height: 2; margin: 0 0 10px; font-size: 8px; }
+.run b { color: var(--yellow); font-weight: normal; }
+footer.sub { margin-top: -10px; }
+.overlay .card p { line-height: 2; font-size: 9px; }
+.overlay .card button { width: 100%; }
