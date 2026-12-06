@@ -3,6 +3,7 @@ import { snapshot, addDays, dow, todayIn, weekStart, isActive, isLogged, ceiling
 const OWNER = 'mattlymanized';
 const REPO = 'fitquest-data';
 const API = `https://api.github.com/repos/${OWNER}/${REPO}/contents/`;
+const ACTIONS = `https://api.github.com/repos/${OWNER}/${REPO}/actions/`;
 const LS = { token: 'fq.token', cache: 'fq.cache', dirty: 'fq.dirty', mute: 'fq.mute', hit: 'fq.hit', metaDirty: 'fq.metaDirty' };
 
 const $ = s => document.querySelector(s);
@@ -79,6 +80,7 @@ let today = todayIn(cfg.timezone);
 let view = today;
 let setupError = '';
 let cfgFresh = false, onboardOpen = false, obError = '';
+let syncing = false, syncedAt = null, syncBlocked = false;
 
 const allDays = () => {
   const out = {};
@@ -88,7 +90,8 @@ const allDays = () => {
 const persist = () => { store.set(LS.cache, { cfg: baseCfg, log, strava, meta }); store.set(LS.dirty, [...dirty]); store.set(LS.metaDirty, metaDirty); };
 
 /* ---------- GitHub storage ---------- */
-const gh = (path, opts = {}) => fetch(API + path, {
+const gh = (path, opts = {}) => ghx(API + path, opts);
+const ghx = (url, opts = {}) => fetch(url, {
   ...opts, cache: 'no-store',
   headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', ...(opts.headers || {}) },
 });
@@ -179,11 +182,11 @@ function celebrate(prev, next, patch, old, date) {
   if (patch.drinks === 0) blip(SFX.zero, 0.09);
   else if (patch.drinks !== undefined) blip(patch.drinks > (old ?? 0) ? SFX.down : SFX.tap);
   else blip(gain > 0 ? SFX.win : SFX.down);
-  if (gain > 0) { toast(`+${gain} XP`); jump(); } else if (gain < 0) toast(`${gain} XP`);
+  if (gain > 0) { toast(patch.strava ? `RIDE FOUND +${gain} XP` : `+${gain} XP`); jump(); } else if (gain < 0) toast(`${gain} XP`);
   // Flames for anything worth celebrating. Dry days and workouts get the big burst.
   const boost = next.streaks.dry >= 7 || next.streaks.checkin >= 7 ? 10 : 0;
   if (patch.drinks === 0 && old !== 0) flames(26 + boost);
-  else if (patch.manualWorkout === true) flames(26 + boost);
+  else if (patch.manualWorkout === true || (patch.strava && gain > 0)) flames(26 + boost);
   else if (patch.drinks !== undefined && patch.drinks > 0 && old == null && patch.drinks <= ceilingFor(next.cap)) flames(12 + boost);
 }
 
@@ -350,7 +353,7 @@ function render() {
         <div class="xp"><i style="width:${(s.into / s.size) * 100}%"></i></div>
       </div>
     </section>
-    <p class="hint ${view === today && !isLogged(days[today]) ? 'blink' : ''}">${hint(s, days)}</p>
+    <p class="hint ${syncing || (view === today && !isLogged(days[today])) ? 'blink' : ''} ${syncing ? 'scan' : ''}">${syncing ? 'SCANNING STRAVA FOR WORKOUTS...' : hint(s, days)}</p>
 
     <nav class="nav">
       <button id="back" ${canBack ? '' : 'disabled'} aria-label="Previous day">◀</button>
@@ -388,7 +391,7 @@ function render() {
           ${p.active ? spr(SPR.star) : `<div class="dot ${p.logged ? 'on' : ''}"></div>`}<small>${LETTER[i]}</small></button>`).join('')}
       </div>
       <button class="big ${active && !stravaOn ? 'go' : ''}" id="moved" ${stravaOn ? 'disabled' : ''}>${stravaOn ? 'STRAVA LOGGED IT ✓' : active ? 'MOVED ✓ (TAP TO UNDO)' : 'I MOVED 30+ MIN +30 XP'}</button>
-      <p class="note">${d.stravaMinutes ? `STRAVA: ${d.stravaMinutes} MIN${d.activities?.length ? ' / ' + d.activities.join(' + ').toUpperCase() : ''}` : 'STRAVA CATCHES RIDES, RUNS AND ZWIFT. TAP FOR EVERYTHING ELSE.'}</p>
+      <p class="note">${d.stravaMinutes ? `STRAVA: ${d.stravaMinutes} MIN${d.activities?.length ? ' / ' + d.activities.join(' + ').toUpperCase() : ''}` : 'STRAVA CATCHES RIDES, RUNS AND ZWIFT. TAP FOR EVERYTHING ELSE.'}${syncAgo()}</p>
     </section>
 
     <section class="box">
@@ -408,7 +411,7 @@ function render() {
       <span><button id="mute">${muted ? 'SOUND OFF' : 'SOUND ON'}</button> <button id="out">SIGN OUT</button></span>
     </footer>
     <footer class="sub">
-      <span><button id="settings">SETTINGS</button></span><span>NEED A FRESH START? <button id="reset">RESET RUN</button></span>
+      <span><button id="settings">SETTINGS</button> <button id="syncnow">SYNC NOW</button></span><span>NEED A FRESH START? <button id="reset">RESET RUN</button></span>
     </footer>`;
 
   $('#back').onclick = () => { view = addDays(view, -1); render(); };
@@ -421,6 +424,7 @@ function render() {
   document.querySelectorAll('.pip').forEach(b => (b.onclick = () => { view = b.dataset.d; render(); }));
   $('#mute').onclick = () => { muted = !muted; store.set(LS.mute, muted); render(); blip(SFX.tap); };
   $('#reset').onclick = confirmReset;
+  $('#syncnow').onclick = () => syncStrava(true);
   $('#settings').onclick = () => { onboardOpen = true; obError = ''; render(); };
   $('#out').onclick = () => { if (confirm('Remove the token from this device?')) { store.del(LS.token); token = null; render(); } };
 }
@@ -434,7 +438,7 @@ function renderSetup() {
       <ol>
         <li>GitHub → Settings → Developer settings → Fine-grained tokens</li>
         <li>Repository access: only ${REPO}</li>
-        <li>Permission: Contents, read and write</li>
+        <li>Permissions: Contents, read and write. Actions, read and write (for SYNC NOW)</li>
       </ol>
       ${setupError ? `<p class="err">${setupError}</p>` : ''}
       <input id="tok" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_...">
@@ -523,10 +527,63 @@ function renderOnboard() {
   };
 }
 
+
+/* ---------- strava sync ---------- */
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const SYNC_FLOWS = ['.github/workflows/sync.yml', '.github/workflows/tick.yml'];
+async function syncRuns() {
+  const r = await ghx(ACTIONS + 'runs?per_page=20');
+  if (r.status === 403 || r.status === 404) return { blocked: true };
+  if (!r.ok) throw new Error(`runs ${r.status}`);
+  const runs = ((await r.json()).workflow_runs || []).filter(x => SYNC_FLOWS.includes(x.path));
+  const running = runs.some(x => x.status !== 'completed');
+  const done = runs.find(x => x.status === 'completed' && x.conclusion === 'success');
+  return { running, last: done ? Date.parse(done.updated_at) : null };
+}
+function syncAgo() {
+  if (!syncedAt) return '';
+  const m = Math.max(0, Math.round((Date.now() - syncedAt) / 60000));
+  return ` LAST SYNC ${m < 1 ? 'JUST NOW' : m < 60 ? `${m} MIN AGO` : `${Math.round(m / 60)} H AGO`}.`;
+}
+async function syncStrava(manual = false) {
+  if (!token || syncing || onboardOpen || (cfgFresh && baseCfg.onboarded !== true)) return;
+  try {
+    let info = await syncRuns();
+    if (info.blocked) { syncBlocked = true; setStatus('ADD ACTIONS PERMISSION TO SYNC', 'bad'); return; }
+    syncBlocked = false; syncedAt = info.last;
+    if (!manual && !info.running && info.last && Date.now() - info.last < 5 * 60000) { render(); return; }
+    syncing = true; const prev = before(), t0 = Date.now(); render();
+    if (!info.running) {
+      const r = await ghx(ACTIONS + 'workflows/sync.yml/dispatches', { method: 'POST', body: JSON.stringify({ ref: 'main' }) });
+      if (!r.ok) throw Object.assign(new Error('dispatch'), { blocked: r.status === 403 || r.status === 404 });
+    }
+    let finished = false;
+    for (let i = 0; i < 24 && !finished; i++) {
+      await sleep(POLL_MS);
+      info = await syncRuns();
+      finished = !info.running && info.last && info.last >= t0 - 3000;
+    }
+    if (!finished) throw new Error('timeout');
+    syncedAt = info.last;
+    if (dirty.size) await push();
+    await pull();
+    syncing = false;
+    const next = before();
+    render();
+    if (next.xp > prev.xp || next.level > prev.level) celebrate(prev, next, { strava: true }, undefined, today);
+  } catch (e) {
+    syncing = false; render();
+    if (e.blocked) { syncBlocked = true; setStatus('ADD ACTIONS PERMISSION TO SYNC', 'bad'); }
+    else if (e.message === 'timeout') setStatus('SYNC IS SLOW. TRY AGAIN', 'bad');
+    else setStatus('SYNC FAILED. TRY AGAIN', 'bad');
+  }
+}
+const POLL_MS = Number(store.get('fq.pollms', 4000));
+
 /* ---------- boot ---------- */
 async function refresh() {
   if (!token) return;
-  try { if (dirty.size) await push(); await pull(); render(); setStatus(dirty.size ? 'OFFLINE. KEPT ON PHONE' : 'SAVED', dirty.size ? 'bad' : 'ok'); }
+  try { if (dirty.size) await push(); await pull(); render(); setStatus(dirty.size ? 'OFFLINE. KEPT ON PHONE' : 'SAVED', dirty.size ? 'bad' : 'ok'); syncStrava(); }
   catch (e) { setStatus(e.auth ? 'TOKEN REJECTED' : 'OFFLINE. SHOWING LAST SAVE', 'bad'); }
 }
 render();
