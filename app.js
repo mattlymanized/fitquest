@@ -1,4 +1,4 @@
-import { snapshot, addDays, todayIn, weekStart, isActive, isLogged, ceilingFor, capFor, savings, applyRun } from './core.mjs';
+import { snapshot, addDays, dow, todayIn, weekStart, isActive, isLogged, ceilingFor, capFor, savings, applyRun, perDay, deriveCaps } from './core.mjs';
 
 const OWNER = 'mattlymanized';
 const REPO = 'fitquest-data';
@@ -67,7 +67,7 @@ const SFX = { hit: [110, 82], tap: [440, 660], down: [330, 262], win: [523, 659,
 
 /* ---------- state ---------- */
 let token = store.get(LS.token, null);
-let baseCfg = store.get(LS.cache, {}).cfg || { name: 'PLAYER', timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, startDate: '2026-12-07', startCap: 20, step: 2, floorCap: 7, workoutTarget: 4, workoutMinMinutes: 30, baselineWeekly: 25, pricePerDrink: 5, caloriesPerDrink: 200 };
+let baseCfg = store.get(LS.cache, {}).cfg || { name: 'PLAYER', timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, startDate: '2026-12-07', startCap: 22, step: 1, floorCap: 10, workoutTarget: 4, workoutMinMinutes: 30, baselineWeekly: 28, pricePerDrink: 5, caloriesPerDrink: 200 };
 let meta = store.get(LS.cache, {}).meta || { run: null, history: [] };
 let metaDirty = store.get(LS.metaDirty, false);
 let cfg = applyRun(baseCfg, {}, meta).cfg;
@@ -78,6 +78,7 @@ let status = { text: token ? 'LOADING' : '', cls: '' };
 let today = todayIn(cfg.timezone);
 let view = today;
 let setupError = '';
+let cfgFresh = false, onboardOpen = false, obError = '';
 
 const allDays = () => {
   const out = {};
@@ -104,6 +105,7 @@ async function getFile(path) {
 async function pull() {
   const [l, s, c] = await Promise.all([getFile('data/log.json'), getFile('data/strava.json'), getFile('config.json')]);
   if (c.json) baseCfg = c.json;
+  cfgFresh = true;
   if (!metaDirty) meta = { run: l.json?.run ?? null, history: l.json?.history ?? [] };
   cfg = applyRun(baseCfg, {}, meta).cfg;
   strava = s.json || { days: {} };
@@ -317,6 +319,7 @@ function hint(s, days) {
 
 function render() {
   if (!token) return renderSetup();
+  if (onboardOpen || (cfgFresh && baseCfg.onboarded !== true)) return renderOnboard();
   const days = allDays();
   const s = snapshot(days, cfg, today);
   const d = days[view] || {};
@@ -331,7 +334,7 @@ function render() {
   const active = isActive(d, cfg);
   const canBack = view > addDays(today, -30) && (!meta.run?.start || view > meta.run.start);
   const sv = savings(days, cfg, today, view);
-  const price = cfg.pricePerDrink ?? 5, cal = cfg.caloriesPerDrink ?? 200, per = (cfg.baselineWeekly ?? 25) / 7;
+  const price = cfg.pricePerDrink ?? 5, cal = cfg.caloriesPerDrink ?? 200, per = perDay(cfg);
   const gap = logged ? per - d.drinks : 0;
   const stats = [['checkin', 'DAYS LOGGED', 'IN A ROW'], ['dry', 'DRY DAYS', 'IN A ROW'], ['quest', 'WEEKS', 'QUEST CLEAR']];
 
@@ -375,7 +378,7 @@ function render() {
         ${['day', 'week', 'total'].map(k => `<b class="${sv[k].dollars < 0 ? 'neg' : ''}">${usd(sv[k].dollars)}</b>`).join('')}
         ${['day', 'week', 'total'].map(k => `<b class="cal ${sv[k].calories < 0 ? 'neg' : ''}">${kcal(sv[k].calories)}<i>CAL</i></b>`).join('')}
       </div>
-      <p class="note">ESTIMATE: ${cfg.baselineWeekly ?? 25} DRINKS A WEEK BASELINE, $${price} AND ${cal} CAL EACH. ONLY LOGGED DAYS COUNT.</p>
+      <p class="note">ESTIMATE: ${cfg.baselineWeekly ?? 28} A WEEK IS ${per} A DAY. $${price} AND ${cal} CAL PER DRINK. ONLY LOGGED DAYS COUNT.</p>
     </section>
 
     <section class="box">
@@ -405,7 +408,7 @@ function render() {
       <span><button id="mute">${muted ? 'SOUND OFF' : 'SOUND ON'}</button> <button id="out">SIGN OUT</button></span>
     </footer>
     <footer class="sub">
-      <span>NEED A FRESH START?</span><button id="reset">RESET RUN</button>
+      <span><button id="settings">SETTINGS</button></span><span>NEED A FRESH START? <button id="reset">RESET RUN</button></span>
     </footer>`;
 
   $('#back').onclick = () => { view = addDays(view, -1); render(); };
@@ -418,6 +421,7 @@ function render() {
   document.querySelectorAll('.pip').forEach(b => (b.onclick = () => { view = b.dataset.d; render(); }));
   $('#mute').onclick = () => { muted = !muted; store.set(LS.mute, muted); render(); blip(SFX.tap); };
   $('#reset').onclick = confirmReset;
+  $('#settings').onclick = () => { onboardOpen = true; obError = ''; render(); };
   $('#out').onclick = () => { if (confirm('Remove the token from this device?')) { store.del(LS.token); token = null; render(); } };
 }
 
@@ -443,6 +447,79 @@ function renderSetup() {
     $('#connect').textContent = 'LOADING...';
     try { await pull(); store.set(LS.token, token); setupError = ''; today = todayIn(cfg.timezone); view = today; setStatus('SAVED', 'ok'); render(); blip(SFX.win, 0.1); }
     catch (e) { token = null; setupError = e.auth ? 'TOKEN REJECTED. CHECK THE REPO AND PERMISSION.' : 'COULD NOT REACH THE REPO. CHECK THE NAME.'; renderSetup(); }
+  };
+}
+
+
+/* ---------- new player setup ---------- */
+const nextSunday = t => { const n = dow(t); return n === 0 ? t : addDays(t, 7 - n); };
+const esc = v => String(v ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+async function saveConfig(next) {
+  for (let i = 0; i < 4; i++) {
+    const remote = await getFile('config.json');
+    const merged = { ...(remote.json || {}), ...next };
+    const r = await gh('config.json', { method: 'PUT', body: JSON.stringify({ message: 'setup', content: enc(merged), ...(remote.sha ? { sha: remote.sha } : {}) }) });
+    if (r.ok) return merged;
+    if (r.status === 401 || r.status === 403) throw Object.assign(new Error('auth'), { auth: true });
+    if (r.status !== 409 && r.status !== 422) throw new Error(`PUT config ${r.status}`);
+  }
+  throw new Error('conflict');
+}
+function renderOnboard() {
+  const c = baseCfg, first = c.onboarded !== true;
+  const tz0 = c.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+  let zones = Intl.supportedValuesOf ? Intl.supportedValuesOf('timeZone') : [];
+  if (!zones.includes(tz0)) zones = [tz0, ...zones];
+  const start0 = first ? nextSunday(todayIn(tz0)) : c.startDate;
+  app.innerHTML = `
+    <section class="box top"><div class="herowrap"><div class="hero">${heroSvg(1)}</div></div><div class="title"><h1>FITQUEST</h1><div class="lv"><span>${first ? 'NEW PLAYER' : 'SETTINGS'}</span></div></div></section>
+    <section class="box setup">
+      <h2>${first ? 'SET UP YOUR GAME' : 'YOUR SETTINGS'}</h2>
+      <p>${first ? 'Five answers and you are in. Your drinking goal and savings are built from these.' : 'Changing the baseline or start date changes which days count and what they saved.'}</p>
+      <label for="ob-name">NAME</label>
+      <input id="ob-name" maxlength="12" value="${esc(c.name === 'PLAYER' && first ? '' : c.name)}" placeholder="PLAYER" autocomplete="off">
+      <label for="ob-base">DRINKS IN A TYPICAL WEEK</label>
+      <input id="ob-base" type="number" inputmode="numeric" min="1" max="200" value="${esc(c.baselineWeekly)}">
+      <label for="ob-price">COST OF ONE DRINK ($)</label>
+      <input id="ob-price" type="number" inputmode="decimal" min="0" step="0.5" value="${esc(c.pricePerDrink ?? 5)}">
+      <label for="ob-cal">CALORIES IN ONE DRINK</label>
+      <input id="ob-cal" type="number" inputmode="numeric" min="0" value="${esc(c.caloriesPerDrink ?? 200)}">
+      <label for="ob-target">ACTIVE DAYS A WEEK GOAL</label>
+      <input id="ob-target" type="number" inputmode="numeric" min="1" max="7" value="${esc(c.workoutTarget ?? 4)}">
+      <label for="ob-tz">TIME ZONE</label>
+      <select id="ob-tz">${zones.map(z => `<option${z === tz0 ? ' selected' : ''}>${esc(z)}</option>`).join('')}</select>
+      <label for="ob-start">START DATE (A SUNDAY IS CLEANEST)</label>
+      <input id="ob-start" type="date" value="${esc(start0)}">
+      <p class="note" id="ob-prev"></p>
+      <p class="err" id="ob-err">${esc(obError)}</p>
+      <button class="big go" id="ob-save">${first ? 'START' : 'SAVE'}</button>
+      ${first ? '' : '<button class="big" id="ob-cancel">CANCEL</button>'}
+    </section>`;
+  const val = id => $('#' + id).value.trim();
+  const read = () => ({ base: Math.round(Number(val('ob-base'))), price: Number(val('ob-price')), cal: Math.round(Number(val('ob-cal'))), target: Math.round(Number(val('ob-target'))), start: val('ob-start'), tz: val('ob-tz') });
+  const preview = () => {
+    const v = read();
+    if (!(v.base >= 1) || !(v.price >= 0)) { $('#ob-prev').textContent = ''; return; }
+    const per = Math.ceil(v.base / 7), k = deriveCaps(v.base);
+    $('#ob-prev').textContent = `${v.base} A WEEK IS ${per} A DAY. A DRY DAY SAVES $${+(per * v.price).toFixed(2)}. WEEKLY CAP STARTS AT ${k.startCap} AND DROPS 1 A WEEK TO ${k.floorCap}.`;
+  };
+  document.querySelectorAll('.setup input, .setup select').forEach(el => el.addEventListener('input', preview));
+  preview();
+  const cancel = $('#ob-cancel'); if (cancel) cancel.onclick = () => { onboardOpen = false; render(); };
+  $('#ob-save').onclick = async () => {
+    const v = read();
+    const bad = !(v.base >= 1 && v.base <= 200) ? 'DRINKS A WEEK: ENTER 1 TO 200.'
+      : !(v.price >= 0) ? 'COST: ENTER A NUMBER.'
+      : !(v.cal >= 0) ? 'CALORIES: ENTER A NUMBER.'
+      : !(v.target >= 1 && v.target <= 7) ? 'ACTIVE DAYS: ENTER 1 TO 7.'
+      : !/^\d{4}-\d{2}-\d{2}$/.test(v.start) ? 'PICK A START DATE.' : '';
+    if (bad) { obError = bad; $('#ob-err').textContent = bad; return; }
+    $('#ob-save').textContent = 'SAVING...';
+    try {
+      const merged = await saveConfig({ name: val('ob-name').toUpperCase() || 'PLAYER', timezone: v.tz, startDate: v.start, baselineWeekly: v.base, pricePerDrink: v.price, caloriesPerDrink: v.cal, workoutTarget: v.target, ...deriveCaps(v.base), onboarded: true });
+      baseCfg = merged; cfg = applyRun(baseCfg, {}, meta).cfg; today = todayIn(cfg.timezone); view = today;
+      onboardOpen = false; obError = ''; persist(); render(); blip(SFX.win, 0.1);
+    } catch (e) { obError = e.auth ? 'TOKEN REJECTED. COULD NOT SAVE.' : 'COULD NOT SAVE. TRY AGAIN.'; renderOnboard(); }
   };
 }
 

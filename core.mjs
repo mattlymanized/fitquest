@@ -109,10 +109,18 @@ export function snapshot(days, cfg, today) {
   };
 }
 
+// Whole drinks a day for the baseline. 25 or 28 a week both mean 4 a day, so every dollar figure is a multiple of the drink price.
+export const perDay = cfg => Math.ceil((cfg.baselineWeekly ?? 28) / 7);
+// Starting cap is about 80% of the baseline. It steps down 1 a week to a floor of 10, or to the start if that is already lower.
+export const deriveCaps = baseline => {
+  const startCap = Math.max(1, Math.min(baseline, Math.round(baseline * 0.8)));
+  return { startCap, floorCap: Math.min(10, startCap), step: 1 };
+};
+
 // Money and calories saved versus your starting baseline. Only days you log count.
 // A logged dry day banks baseline/7 drinks. Drinking over the daily baseline subtracts.
 export function savings(days, cfg, today, date = today) {
-  const per = (cfg.baselineWeekly ?? 25) / 7;
+  const per = perDay(cfg);
   const price = cfg.pricePerDrink ?? 5, cal = cfg.caloriesPerDrink ?? 200;
   const ws = weekStart(today);
   let wk = 0, all = 0;
