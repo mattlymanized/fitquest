@@ -364,8 +364,8 @@ function render() {
         <div class="n ${logged && d.drinks > 4 ? 'bad' : ''}">${logged ? d.drinks : '--'}<small>TODAY MAX ${ceiling}</small></div>
         <button id="plus" aria-label="One more">+</button>
       </div>
-      <button class="big ${logged && d.drinks === 0 ? 'go' : ''}" id="zero">${logged && d.drinks === 0 ? 'DRY DAY LOGGED ✓' : `DRY DAY +${usd(per * price)}`}</button>
-      <p class="note">${!logged ? 'NOT LOGGED YET. BLANK DAYS EARN NO SAVINGS.' : gap >= 0 ? `SAVED ${usd(gap * price)} AND ${kcal(gap * cal)} CAL THIS DAY` : `OVER BASELINE: ${usd(-gap * price)} AND ${kcal(-gap * cal)} CAL`}</p>
+      <button class="big ${logged && d.drinks === 0 ? 'go' : ''}" id="zero">${logged && d.drinks === 0 ? 'DRY DAY LOGGED ✓ TAP TO UNDO' : `DRY DAY +${usd(per * price)}`}</button>
+      <p class="note">${!logged ? 'NOT LOGGED YET. BLANK DAYS EARN NO SAVINGS.' : view < cfg.startDate ? 'BEFORE YOUR START DATE. LOGGED, BUT NOT COUNTED IN SAVINGS.' : gap >= 0 ? `SAVED ${usd(gap * price)} AND ${kcal(gap * cal)} CAL THIS DAY` : `OVER BASELINE: ${usd(-gap * price)} AND ${kcal(-gap * cal)} CAL`}</p>
     </section>
 
     <section class="box">
@@ -412,8 +412,8 @@ function render() {
   $('#fwd').onclick = () => { view = addDays(view, 1); render(); };
   const jt = $('#jt'); if (jt) jt.onclick = () => { view = today; render(); };
   $('#plus').onclick = () => edit(view, { drinks: (logged ? d.drinks : 0) + 1 });
-  $('#minus').onclick = () => edit(view, { drinks: Math.max(0, (logged ? d.drinks : 1) - 1) });
-  $('#zero').onclick = () => edit(view, { drinks: 0 });
+  $('#minus').onclick = () => { if (logged) edit(view, { drinks: d.drinks > 1 ? d.drinks - 1 : null }); };
+  $('#zero').onclick = () => edit(view, { drinks: logged && d.drinks === 0 ? null : 0 });
   $('#moved').onclick = () => edit(view, { manualWorkout: !d.manualWorkout });
   document.querySelectorAll('.pip').forEach(b => (b.onclick = () => { view = b.dataset.d; render(); }));
   $('#mute').onclick = () => { muted = !muted; store.set(LS.mute, muted); render(); blip(SFX.tap); };
