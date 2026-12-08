@@ -339,6 +339,22 @@ function render() {
   const sv = savings(days, cfg, today, view);
   const price = cfg.pricePerDrink ?? 5, cal = cfg.caloriesPerDrink ?? 200, per = perDay(cfg);
   const gap = logged ? per - d.drinks : 0;
+  // 4 week routine strip: minutes moved per day, active days per week, and which weekday you keep showing up on
+  const mv = x => !x ? 0 : Math.max(x.stravaMinutes || 0, x.manualWorkout ? cfg.workoutMinMinutes : 0);
+  const stripWeeks = [3, 2, 1, 0].map(i => {
+    const ws0 = addDays(weekStart(today), -7 * i);
+    const cells = Array.from({ length: 7 }, (_, k) => {
+      const date = addDays(ws0, k), m = mv(days[date]);
+      return { date, m, future: date > today, act: isActive(days[date], cfg), lvl: date > today ? 0 : m <= 0 ? 0 : m < cfg.workoutMinMinutes ? 1 : m < 60 ? 2 : m < 90 ? 3 : 4 };
+    });
+    return { cells, n: cells.filter(c => c.act).length, mins: cells.reduce((a, c) => a + (c.future ? 0 : c.m), 0) };
+  });
+  const minToday = mv(days[today]), minWeek = stripWeeks[3].mins;
+  const minAll = Object.keys(days).reduce((a, dt) => a + (dt <= today ? mv(days[dt]) : 0), 0);
+  const fmt = n => n.toLocaleString('en-US');
+  const stripCols = Array.from({ length: 7 }, (_, k) => stripWeeks.filter(w => w.cells[k].act).length);
+  const topCount = Math.max(...stripCols), topDay = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'][stripCols.indexOf(topCount)];
+  const stripNote = topCount >= 2 ? `YOUR ANCHOR DAY: ${topDay}, ${topCount} OF THE LAST 4. BRIGHTER MEANS MORE MINUTES. TAP A DAY TO OPEN IT.` : 'A PATTERN SHOWS UP AFTER A FEW WEEKS. BRIGHTER MEANS MORE MINUTES. TAP A DAY TO OPEN IT.';
   const stats = [['checkin', 'DAYS LOGGED', 'IN A ROW'], ['active', 'ACTIVE DAYS', 'IN A ROW'], ['dry', 'DRY DAYS', 'IN A ROW'], ['quest', 'WEEKS', 'QUEST CLEAR']];
 
   app.innerHTML = `
@@ -375,6 +391,39 @@ function render() {
     </section>
 
     <section class="box">
+      <h2>STREAKS</h2>
+      <div class="streaks">
+        ${stats.map(([k, a, b]) => `<div>${spr(s.streaks[k] > 0 ? SPR.flame : SPR.heart, 28)}<b>${s.streaks[k]}</b><small>${a}<br>${b}</small></div>`).join('')}
+      </div>
+      <p class="note">SLIPS RESET STREAKS. THEY NEVER TAKE XP.</p>
+    </section>
+
+    <section class="box">
+      <h2>QUEST: MOVE 30+ MIN <span>${s.active}/${s.target}</span></h2>
+      <div class="pips">
+        ${s.pips.map((p, i) => `<button class="pip ${p.future ? 'future' : ''} ${p.date === today ? 'today' : ''} ${p.date === view ? 'sel' : ''} ${p.active ? 'hit' : ''}" data-d="${p.date}" ${p.future ? 'disabled' : ''}>
+          ${p.active ? spr(SPR.star) : `<div class="dot ${p.logged ? 'on' : ''}"></div>`}<small>${LETTER[i]}</small></button>`).join('')}
+      </div>
+      <button class="big ${active && !stravaOn ? 'go' : ''}" id="moved" ${stravaOn ? 'disabled' : ''}>${stravaOn ? 'STRAVA LOGGED IT ✓' : active ? 'MOVED ✓ (TAP TO UNDO)' : 'I MOVED 30+ MIN +30 XP'}</button>
+      <p class="note">${d.stravaMinutes ? `STRAVA: ${d.stravaMinutes} MIN${d.activities?.length ? ' / ' + d.activities.join(' + ').toUpperCase() : ''}` : 'STRAVA CATCHES RIDES, RUNS AND ZWIFT. TAP FOR EVERYTHING ELSE.'}${syncAgo()}</p>
+    </section>
+
+    <section class="box">
+      <h2>ROUTINE <span>LAST 4 WEEKS</span></h2>
+      <div class="strip">
+        ${LETTER.map(l => `<small>${l}</small>`).join('')}<small></small>
+        ${stripWeeks.map(w => w.cells.map(c => `<button class="sq l${c.lvl} ${c.date === view ? 'sel' : ''} ${c.date === today ? 'today' : ''}" data-d="${c.date}" ${c.future ? 'disabled' : ''} aria-label="${c.date}"></button>`).join('') + `<div class="wk ${w.n >= cfg.workoutTarget ? 'hit' : ''}"><b>${w.n}/${cfg.workoutTarget}</b><i>${w.mins} MIN</i></div>`).join('')}
+        ${stripCols.map(n => `<small class="cnt">${n}</small>`).join('')}<small></small>
+      </div>
+      <div class="mins">
+        <div><b class="${minToday >= cfg.workoutMinMinutes ? 'hit' : ''}">${minToday}<i>/${cfg.workoutMinMinutes}</i></b><small>TODAY</small></div>
+        <div><b>${fmt(minWeek)}</b><small>THIS WEEK</small></div>
+        <div><b>${fmt(minAll)}</b><small>ALL TIME</small></div>
+      </div>
+      <p class="note">${stripNote} ONLY THE FIRST ${cfg.workoutMinMinutes} MIN PAY XP. THE REST JUST COUNTS.</p>
+    </section>
+
+    <section class="box">
       <h2>SPENT <span>SINCE ${label(cfg.startDate)}</span></h2>
       <div class="saved">
         <small class="col">${view === today ? 'TODAY' : label(view)}</small><small class="col">THIS WEEK</small><small class="col">SINCE START</small>
@@ -396,24 +445,6 @@ function render() {
       <p class="note">CALORIES BURNED COME FROM STRAVA. ONE BEER IS ${cal} CAL. NET IS BEERS BURNED MINUS BEERS DRANK, ON DAYS YOU LOGGED. THIS IS A SCOREBOARD ONLY. IT NEVER CHANGES YOUR CAP, XP OR STREAKS.</p>
     </section>
 
-    <section class="box">
-      <h2>QUEST: MOVE 30+ MIN <span>${s.active}/${s.target}</span></h2>
-      <div class="pips">
-        ${s.pips.map((p, i) => `<button class="pip ${p.future ? 'future' : ''} ${p.date === today ? 'today' : ''} ${p.date === view ? 'sel' : ''} ${p.active ? 'hit' : ''}" data-d="${p.date}" ${p.future ? 'disabled' : ''}>
-          ${p.active ? spr(SPR.star) : `<div class="dot ${p.logged ? 'on' : ''}"></div>`}<small>${LETTER[i]}</small></button>`).join('')}
-      </div>
-      <button class="big ${active && !stravaOn ? 'go' : ''}" id="moved" ${stravaOn ? 'disabled' : ''}>${stravaOn ? 'STRAVA LOGGED IT ✓' : active ? 'MOVED ✓ (TAP TO UNDO)' : 'I MOVED 30+ MIN +30 XP'}</button>
-      <p class="note">${d.stravaMinutes ? `STRAVA: ${d.stravaMinutes} MIN${d.activities?.length ? ' / ' + d.activities.join(' + ').toUpperCase() : ''}` : 'STRAVA CATCHES RIDES, RUNS AND ZWIFT. TAP FOR EVERYTHING ELSE.'}${syncAgo()}</p>
-    </section>
-
-    <section class="box">
-      <h2>STREAKS</h2>
-      <div class="streaks">
-        ${stats.map(([k, a, b]) => `<div>${spr(s.streaks[k] > 0 ? SPR.flame : SPR.heart, 28)}<b>${s.streaks[k]}</b><small>${a}<br>${b}</small></div>`).join('')}
-      </div>
-      <p class="note">SLIPS RESET STREAKS. THEY NEVER TAKE XP.</p>
-    </section>
-
     ${meta.history?.length ? `<section class="box">
       <h2>PAST RUNS</h2>
       ${meta.history.map(h => `<p class="run"><b>RUN ${h.run}</b> ${short(h.start)} - ${short(h.end)}<br>LV ${h.level} · ${usd(h.dollars)} SAVED · ${kcal(h.calories)} CAL · ${h.dryDays} DRY DAYS</p>`).join('')}
@@ -427,6 +458,7 @@ function render() {
       <div class="row"><span>NEED A FRESH START?</span><button id="reset">RESET RUN</button></div>
     </footer>`;
 
+  document.querySelectorAll('.sq').forEach(b => b.onclick = () => { view = b.dataset.d; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
   $('#back').onclick = () => { view = addDays(view, -1); render(); };
   $('#fwd').onclick = () => { view = addDays(view, 1); render(); };
   const jt = $('#jt'); if (jt) jt.onclick = () => { view = today; render(); };
