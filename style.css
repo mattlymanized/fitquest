@@ -108,7 +108,7 @@ button.big { width: 100%; padding: 16px 10px; font-size: 11px; }
 .saved b i { display: block; font-style: normal; font-size: 7px; color: var(--dim); margin-top: 6px; }
 
 /* Streaks */
-.streaks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; text-align: center; }
+.streaks { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; text-align: center; }
 .streaks div { background: var(--panel-dark); padding: 12px 4px 10px; }
 .streaks svg { width: 28px; height: 28px; margin: 0 auto 8px; }
 .streaks b { display: block; font-size: 18px; font-weight: normal; color: var(--ink); }
@@ -168,7 +168,10 @@ footer button { padding: 8px 10px; font-size: 8px; }
 
 .run { color: var(--ink); line-height: 2; margin: 0 0 10px; font-size: 8px; }
 .run b { color: var(--yellow); font-weight: normal; }
-footer.sub { margin-top: -10px; }
+footer.sub { margin-top: -10px; flex-direction: column; align-items: stretch; gap: 18px; }
+footer .btns, footer .row { display: flex; align-items: center; gap: 14px; }
+footer .row { justify-content: space-between; }
+footer.sub .row:first-child button { flex: 1; }
 .overlay .card p { line-height: 2; font-size: 9px; }
 .overlay .card button { width: 100%; }
 
@@ -179,3 +182,15 @@ footer.sub { margin-top: -10px; }
 .saved b i.up { color: var(--green); }
 .saved b i.dn { color: var(--orange); }
 .saved b.cal i, .saved b i { white-space: nowrap; }
+.saved b.dim { color: var(--dim); }
+.saved b.up { color: var(--green); }
+.saved b.dn { color: var(--orange); }
+.saved b.beer { color: var(--yellow); }
+.saved b.beer span { display: flex; align-items: center; justify-content: center; gap: 6px; }
+.saved b.beer svg { width: 14px; height: auto; flex: none; }
+.saved b.beer em { display: block; height: 4px; margin: 8px 10% 0; background: var(--bg); }
+.saved b.beer em u { display: block; height: 100%; background: var(--yellow); }
+footer { flex-wrap: wrap; }
+footer .status { flex: 1 0 100%; }
+footer .btns { width: 100%; }
+footer .btns button, footer.sub .row:first-child button { flex: 1; white-space: nowrap; }

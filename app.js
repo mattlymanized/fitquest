@@ -184,7 +184,7 @@ function celebrate(prev, next, patch, old, date) {
   else blip(gain > 0 ? SFX.win : SFX.down);
   if (gain > 0) { toast(patch.strava ? `RIDE FOUND +${gain} XP` : `+${gain} XP`); jump(); } else if (gain < 0) toast(`${gain} XP`);
   // Flames for anything worth celebrating. Dry days and workouts get the big burst.
-  const boost = next.streaks.dry >= 7 || next.streaks.checkin >= 7 ? 10 : 0;
+  const boost = next.streaks.dry >= 7 || next.streaks.checkin >= 7 || next.streaks.active >= 7 ? 10 : 0;
   if (patch.drinks === 0 && old !== 0) flames(26 + boost);
   else if (patch.manualWorkout === true || (patch.strava && gain > 0)) flames(26 + boost);
   else if (patch.drinks !== undefined && patch.drinks > 0 && old == null && patch.drinks <= ceilingFor(next.cap)) flames(12 + boost);
@@ -339,13 +339,13 @@ function render() {
   const sv = savings(days, cfg, today, view);
   const price = cfg.pricePerDrink ?? 5, cal = cfg.caloriesPerDrink ?? 200, per = perDay(cfg);
   const gap = logged ? per - d.drinks : 0;
-  const stats = [['checkin', 'DAYS LOGGED', 'IN A ROW'], ['dry', 'DRY DAYS', 'IN A ROW'], ['quest', 'WEEKS', 'QUEST CLEAR']];
+  const stats = [['checkin', 'DAYS LOGGED', 'IN A ROW'], ['active', 'ACTIVE DAYS', 'IN A ROW'], ['dry', 'DRY DAYS', 'IN A ROW'], ['quest', 'WEEKS', 'QUEST CLEAR']];
 
   app.innerHTML = `
     <section class="box top">
       <div class="herowrap">
         <div class="hero ${s.level >= 10 ? 'glow' : ''}">${heroSvg(s.level)}${(days[today]?.drinks ?? 0) > 4 ? `<div class="dizzy">${spr(SPR.star, 12)}${spr(SPR.star, 12)}</div>` : ''}</div>
-        <div class="badges">${s.streaks.dry >= 3 || s.streaks.checkin >= 3 ? spr(SPR.flame, 16) : ''}${s.active >= s.target ? spr(SPR.trophy, 16) : ''}</div>
+        <div class="badges">${s.streaks.dry >= 3 || s.streaks.checkin >= 3 || s.streaks.active >= 3 ? spr(SPR.flame, 16) : ''}${s.active >= s.target ? spr(SPR.trophy, 16) : ''}</div>
       </div>
       <div class="title">
         <h1>FITQUEST</h1>
@@ -385,6 +385,18 @@ function render() {
     </section>
 
     <section class="box">
+      <h2>ENERGY <span>BURNED VS DRANK</span></h2>
+      <div class="saved">
+        <small class="col">${view === today ? 'TODAY' : label(view)}</small><small class="col">THIS WEEK</small><small class="col">SINCE START</small>
+        ${['day', 'week', 'total'].map(k => `<b class="${sv.burned[k] > 0 ? '' : 'dim'}">${kcal(sv.burned[k])}<i>${sv.burned[k] > 0 ? 'CAL BURNED' : k === 'day' ? 'NO WORKOUT DATA' : 'CAL BURNED'}</i></b>`).join('')}
+        ${['day', 'week', 'total'].map(k => `<b class="cal">${kcal(sv.spent[k].calories)}<i>${k === 'day' && !(logged && view >= cfg.startDate) ? 'NOT LOGGED' : 'CAL DRANK'}</i></b>`).join('')}
+        ${['day', 'week', 'total'].map(k => { const n = sv.burned[k] / cal; return `<b class="beer ${n > 0 ? '' : 'dim'}"><span>${spr(SPR.mug, 14)}${n.toFixed(1)}</span><i>BEERS BURNED</i><em><u style="width:${Math.round((n % 1) * 100)}%"></u></em></b>`; }).join('')}
+        ${['day', 'week', 'total'].map(k => { const none = k === 'day' && !(logged && view >= cfg.startDate); const n = sv.burnedL[k] / cal - sv.spent[k].drinks; return `<b class="${none ? 'dim' : n > 0.05 ? 'up' : n < -0.05 ? 'dn' : ''}">${none ? '-' : `${n > 0.05 ? '+' : ''}${Math.abs(n) < 0.05 ? '0.0' : n.toFixed(1)}`}<i>${none ? 'LOG TO SEE NET' : n > 0.05 ? 'BEERS AHEAD' : n < -0.05 ? 'BEERS BEHIND' : 'EVEN'}</i></b>`; }).join('')}
+      </div>
+      <p class="note">CALORIES BURNED COME FROM STRAVA. ONE BEER IS ${cal} CAL. NET IS BEERS BURNED MINUS BEERS DRANK, ON DAYS YOU LOGGED. THIS IS A SCOREBOARD ONLY. IT NEVER CHANGES YOUR CAP, XP OR STREAKS.</p>
+    </section>
+
+    <section class="box">
       <h2>QUEST: MOVE 30+ MIN <span>${s.active}/${s.target}</span></h2>
       <div class="pips">
         ${s.pips.map((p, i) => `<button class="pip ${p.future ? 'future' : ''} ${p.date === today ? 'today' : ''} ${p.date === view ? 'sel' : ''} ${p.active ? 'hit' : ''}" data-d="${p.date}" ${p.future ? 'disabled' : ''}>
@@ -408,10 +420,11 @@ function render() {
     </section>` : ''}
     <footer>
       <span id="status" class="status ${status.cls}">${status.text}</span>
-      <span><button id="mute">${muted ? 'SOUND OFF' : 'SOUND ON'}</button> <button id="out">SIGN OUT</button></span>
+      <span class="btns"><button id="mute">${muted ? 'SOUND OFF' : 'SOUND ON'}</button><button id="out">SIGN OUT</button></span>
     </footer>
     <footer class="sub">
-      <span><button id="settings">SETTINGS</button> <button id="syncnow">SYNC NOW</button></span><span>NEED A FRESH START? <button id="reset">RESET RUN</button></span>
+      <div class="row"><button id="settings">SETTINGS</button><button id="syncnow">SYNC NOW</button></div>
+      <div class="row"><span>NEED A FRESH START?</span><button id="reset">RESET RUN</button></div>
     </footer>`;
 
   $('#back').onclick = () => { view = addDays(view, -1); render(); };

@@ -47,8 +47,8 @@ export function capFor(ws, days, cfg, today) {
 }
 export const ceilingFor = cap => Math.ceil(cap / 7);
 
-function streak(days, today, pred) {
-  let d = isLogged(days[today]) ? today : addDays(today, -1); // an unlogged today never breaks a streak
+function streak(days, today, pred, counted = isLogged) {
+  let d = counted(days[today]) ? today : addDays(today, -1); // a today that has not happened yet never breaks a streak
   let n = 0;
   while (pred(days[d])) { n++; d = addDays(d, -1); }
   return n;
@@ -103,6 +103,7 @@ export function snapshot(days, cfg, today) {
     streaks: {
       checkin: streak(days, today, isLogged),
       dry: streak(days, today, d => isLogged(d) && d.drinks === 0),
+      active: streak(days, today, d => isActive(d, cfg), d => isActive(d, cfg)),
       quest: questStreak(days, cfg, today),
     },
     xp, ...levelOf(xp),
@@ -124,15 +125,24 @@ export function savings(days, cfg, today, date = today) {
   const price = cfg.pricePerDrink ?? 5, cal = cfg.caloriesPerDrink ?? 200;
   const ws = weekStart(today);
   let wk = 0, all = 0, uWk = 0, uAll = 0;
+  let bDay = 0, bWk = 0, bAll = 0, lDay = 0, lWk = 0, lAll = 0;
   for (const [dt, d] of Object.entries(days)) {
-    if (!isLogged(d) || dt < cfg.startDate || dt > today) continue;
+    if (dt < cfg.startDate || dt > today) continue;
+    // calories burned (from Strava) count on every day, logged or not
+    const burn = d.calories || 0;
+    bAll += burn; if (dt >= ws) bWk += burn; if (dt === date) bDay += burn;
+    if (!isLogged(d)) continue;
     const gap = per - d.drinks;
-    all += gap; uAll += d.drinks;
-    if (dt >= ws) { wk += gap; uWk += d.drinks; }
+    all += gap; uAll += d.drinks; lAll += burn;
+    if (dt >= ws) { wk += gap; uWk += d.drinks; lWk += burn; }
+    if (dt === date) lDay += burn;
   }
   const f = g => ({ drinks: g, dollars: g * price, calories: g * cal });
   const counted = isLogged(days[date]) && date >= cfg.startDate;
   const day = counted ? per - days[date].drinks : 0;
   // spent: what the drinks actually cost and weighed, next to the saved/over figures above
-  return { day: f(day), week: f(wk), total: f(all), perDay: f(per), spent: { day: f(counted ? days[date].drinks : 0), week: f(uWk), total: f(uAll) } };
+  // burned: all Strava calories. burnedL: only on logged days, so a net of burned vs drunk stays honest
+  return { day: f(day), week: f(wk), total: f(all), perDay: f(per),
+    spent: { day: f(counted ? days[date].drinks : 0), week: f(uWk), total: f(uAll) },
+    burned: { day: bDay, week: bWk, total: bAll }, burnedL: { day: lDay, week: lWk, total: lAll } };
 }
