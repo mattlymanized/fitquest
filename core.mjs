@@ -123,14 +123,16 @@ export function savings(days, cfg, today, date = today) {
   const per = perDay(cfg);
   const price = cfg.pricePerDrink ?? 5, cal = cfg.caloriesPerDrink ?? 200;
   const ws = weekStart(today);
-  let wk = 0, all = 0;
+  let wk = 0, all = 0, uWk = 0, uAll = 0;
   for (const [dt, d] of Object.entries(days)) {
     if (!isLogged(d) || dt < cfg.startDate || dt > today) continue;
     const gap = per - d.drinks;
-    all += gap;
-    if (dt >= ws) wk += gap;
+    all += gap; uAll += d.drinks;
+    if (dt >= ws) { wk += gap; uWk += d.drinks; }
   }
   const f = g => ({ drinks: g, dollars: g * price, calories: g * cal });
-  const day = isLogged(days[date]) && date >= cfg.startDate ? per - days[date].drinks : 0;
-  return { day: f(day), week: f(wk), total: f(all), perDay: f(per) };
+  const counted = isLogged(days[date]) && date >= cfg.startDate;
+  const day = counted ? per - days[date].drinks : 0;
+  // spent: what the drinks actually cost and weighed, next to the saved/over figures above
+  return { day: f(day), week: f(wk), total: f(all), perDay: f(per), spent: { day: f(counted ? days[date].drinks : 0), week: f(uWk), total: f(uAll) } };
 }

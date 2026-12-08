@@ -176,3 +176,6 @@ footer.sub { margin-top: -10px; }
 .setup select { width: 100%; font: inherit; font-size: 9px; padding: 12px; margin-bottom: 12px; background: var(--bg); color: var(--ink); border: 0; box-shadow: inset 0 0 0 3px var(--ink); }
 .setup .big { margin-top: 8px; }
 .scan { color: var(--blue); }
+.saved b i.up { color: var(--green); }
+.saved b i.dn { color: var(--orange); }
+.saved b.cal i, .saved b i { white-space: nowrap; }

@@ -371,17 +371,17 @@ function render() {
         <button id="plus" aria-label="One more">+</button>
       </div>
       <button class="big ${logged && d.drinks === 0 ? 'go' : ''}" id="zero">${logged && d.drinks === 0 ? 'DRY DAY LOGGED ✓ TAP TO UNDO' : `DRY DAY +${usd(per * price)}`}</button>
-      <p class="note">${!logged ? 'NOT LOGGED YET. BLANK DAYS EARN NO SAVINGS.' : view < cfg.startDate ? 'BEFORE YOUR START DATE. LOGGED, BUT NOT COUNTED IN SAVINGS.' : gap >= 0 ? `SAVED ${usd(gap * price)} AND ${kcal(gap * cal)} CAL THIS DAY` : `OVER BASELINE: ${usd(-gap * price)} AND ${kcal(-gap * cal)} CAL`}</p>
+      <p class="note">${!logged ? 'NOT LOGGED YET. BLANK DAYS EARN NO SAVINGS.' : view < cfg.startDate ? 'BEFORE YOUR START DATE. LOGGED, BUT NOT COUNTED IN SAVINGS.' : `SPENT ${usd(d.drinks * price)}. ${gap > 0 ? `${usd(gap * price)} UNDER BASELINE` : gap < 0 ? `${usd(-gap * price)} OVER BASELINE` : 'RIGHT ON BASELINE'}`}</p>
     </section>
 
     <section class="box">
-      <h2>SAVED <span>SINCE ${label(cfg.startDate)}</span></h2>
+      <h2>SPENT <span>SINCE ${label(cfg.startDate)}</span></h2>
       <div class="saved">
         <small class="col">${view === today ? 'TODAY' : label(view)}</small><small class="col">THIS WEEK</small><small class="col">SINCE START</small>
-        ${['day', 'week', 'total'].map(k => `<b class="${sv[k].dollars < 0 ? 'neg' : ''}">${usd(sv[k].dollars)}</b>`).join('')}
-        ${['day', 'week', 'total'].map(k => `<b class="cal ${sv[k].calories < 0 ? 'neg' : ''}">${kcal(sv[k].calories)}<i>CAL</i></b>`).join('')}
+        ${['day', 'week', 'total'].map(k => { const g = sv[k].dollars, none = k === 'day' && !(logged && view >= cfg.startDate); return `<b class="${g < 0 ? 'neg' : ''}">${usd(sv.spent[k].dollars)}<i class="${none ? '' : g > 0 ? 'up' : g < 0 ? 'dn' : ''}">${none ? 'NOT LOGGED' : g > 0 ? `${usd(g)} UNDER` : g < 0 ? `${usd(-g)} OVER` : 'ON BASELINE'}</i></b>`; }).join('')}
+        ${['day', 'week', 'total'].map(k => { const g = sv[k].calories, none = k === 'day' && !(logged && view >= cfg.startDate); return `<b class="cal ${g < 0 ? 'neg' : ''}">${kcal(sv.spent[k].calories)}<i class="${none ? '' : g > 0 ? 'up' : g < 0 ? 'dn' : ''}">${none ? 'NOT LOGGED' : g > 0 ? `${kcal(g)} CAL UNDER` : g < 0 ? `${kcal(-g)} CAL OVER` : 'ON BASELINE'}</i></b>`; }).join('')}
       </div>
-      <p class="note">ESTIMATE: ${cfg.baselineWeekly ?? 28} A WEEK IS ${per} A DAY. $${price} AND ${cal} CAL PER DRINK. ONLY LOGGED DAYS COUNT.</p>
+      <p class="note">DRINKS COST $${price} AND ${cal} CAL. BASELINE IS ${per} A DAY (${usd(per * price)}), FROM ${cfg.baselineWeekly ?? 28} A WEEK. UNDER MEANS YOU BEAT IT. ONLY LOGGED DAYS COUNT.</p>
     </section>
 
     <section class="box">
