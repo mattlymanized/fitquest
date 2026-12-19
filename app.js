@@ -1,4 +1,5 @@
 import { snapshot, addDays, dow, todayIn, weekStart, isActive, isLogged, ceilingFor, capFor, savings, applyRun, perDay, deriveCaps, coinsEarned, eggState, bodyLine, comebackDays, EGG, COMEBACK_XP } from './core.mjs';
+import { openNotes, flushNotes } from './notes.mjs';
 import { PAL, svgOf, heroRows, petRows, fireRows, paletteFor, ITEMS, itemById, weeklyItem, previewRows } from './wardrobe.mjs';
 
 const OWNER = 'mattlymanized';
@@ -532,6 +533,7 @@ function render() {
     </footer>
     <footer class="sub">
       <div class="row"><button id="settings">SETTINGS</button><button id="syncnow">SYNC NOW</button></div>
+      <div class="row"><span>SPOTTED A BUG OR AN IDEA?</span><button id="note">NOTE / BUG</button></div>
       <div class="row"><span>MUG MONSTER ON 5TH DRINK</span><button id="mug">${mugOn() ? 'ON' : 'OFF'}</button></div>
       <div class="row"><span>NEED A FRESH START?</span><button id="reset">RESET RUN</button></div>
     </footer>`;
@@ -554,6 +556,7 @@ function render() {
     catch (e) { setStatus(e.auth ? 'TOKEN REJECTED' : 'COULD NOT SAVE SETTING', 'bad'); }
   };
   $('#syncnow').onclick = () => syncStrava(true);
+  $('#note').onclick = () => notes();
   $('#settings').onclick = () => { onboardOpen = true; obError = ''; render(); };
   $('#out').onclick = () => { if (confirm('Remove the token from this device?')) { store.del(LS.token); token = null; render(); } };
 }
@@ -789,7 +792,13 @@ async function refresh() {
   try { if (dirty.size) await push(); if (shopDirty) await saveShop(); const e0 = eggNow(); await pull(); render(); eggNews(e0, eggNow()); setStatus(dirty.size ? 'OFFLINE. KEPT ON PHONE' : 'SAVED', dirty.size ? 'bad' : 'ok'); syncStrava(); }
   catch (e) { setStatus(e.auth ? 'TOKEN REJECTED' : 'OFFLINE. SHOWING LAST SAVE', 'bad'); }
 }
+// Tester notes. The daily notes ping links to #notes, which opens the box straight away.
+const notes = () => openNotes({ token, tz: () => cfg.timezone, page: 'main', context: `viewing ${view}${shopOpen ? ', shop open' : ''}` });
+const notesFromLink = () => { if (location.hash === '#notes' && token) { history.replaceState(null, '', location.pathname + location.search); notes(); } };
 render();
 refresh();
+notesFromLink();
+flushNotes(token);
+window.addEventListener('hashchange', notesFromLink);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { const t = todayIn(cfg.timezone); if (t !== today) { today = t; view = t; } refresh(); } });
-window.addEventListener('online', refresh);
+window.addEventListener('online', () => { refresh(); flushNotes(token); });

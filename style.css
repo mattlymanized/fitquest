@@ -256,3 +256,15 @@ button svg { display: inline-block; vertical-align: -1px; margin-right: 4px; }
 
 /* Link to the craving SOS page */
 .sosbtn { display: block; margin-top: 14px; text-align: center; color: var(--blue); font-size: 8px; text-decoration: none; padding: 6px 0; }
+
+/* Tester notes box */
+.notesbox { position: fixed; inset: 0; z-index: 70; background: rgba(26,28,44,.94); display: grid; align-items: start; justify-items: center; padding: max(40px, env(safe-area-inset-top)) 18px 18px; }
+.notesbox .box { width: 100%; max-width: 400px; display: grid; gap: 14px; }
+.notesbox h2 { margin: 0; }
+.ntypes { display: flex; gap: 12px; }
+.ntypes button { flex: 1; padding: 10px 0; }
+.ntypes button.on { background: var(--yellow); color: #101820; }
+.notesbox textarea { width: 100%; font-family: ui-sans-serif, -apple-system, system-ui, sans-serif; font-size: 16px; color: var(--ink); background: var(--bg); border: 0; padding: 10px; box-shadow: inset 0 0 0 3px var(--ink); resize: vertical; }
+.nmsg { color: var(--yellow); font-size: 8px; min-height: 14px; }
+.nbtns { display: flex; gap: 14px; }
+.nbtns button { flex: 1; }
