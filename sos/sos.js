@@ -11,6 +11,7 @@
 //  Box breathing: slow paced breathing calms the stress response; Balban et al. 2023, Cell Reports
 //    Medicine (5 minutes a day of breathwork, box breathing included, lowered anxiety and improved mood).
 import { todayIn, weekStart, snapshot, applyRun, eggState } from '../core.mjs';
+import { openNotes, flushNotes } from '../notes.mjs';
 import { svgOf, heroRows, petRows, fireRows, paletteFor } from '../wardrobe.mjs';
 
 const OWNER = 'mattlymanized', REPO = 'fitquest-data';
@@ -267,9 +268,11 @@ function renderRate() {
     ${patterns()}
     <footer class="sos-links">
       <a href="../" class="btnlink">OPEN FITQUEST</a>
+      <button id="note">NOTE / BUG</button>
       ${!token || tokenBad ? `<button id="conn">${tokenBad ? 'FIX SAVE' : 'CONNECT SAVE'}</button>` : ''}
     </footer>`;
   app.querySelectorAll('.scale button').forEach(b => b.onclick = () => { rec = newRec(Number(b.dataset.n)); blip(SFX.tap); screen = 'pick'; render(); window.scrollTo({ top: 0 }); });
+  $('#note').onclick = () => openNotes({ token, tz: tz(), page: 'sos', context: 'sos start screen' });
   const c = $('#conn'); if (c) c.onclick = () => { screen = 'token'; render(); };
 }
 
@@ -417,5 +420,6 @@ function renderToken() {
 
 render();
 loadLook().then(flush);
+flushNotes(token);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { flush(); if (screen === 'rate') loadLook(); } });
 window.addEventListener('online', flush);

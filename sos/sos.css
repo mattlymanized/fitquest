@@ -90,3 +90,4 @@ textarea {
 .pdays span { color: var(--dim); }
 .ptool { display: flex; justify-content: space-between; gap: 8px; font-size: 8px; margin-bottom: 8px; }
 .ptool span { color: var(--yellow); }
+.sos-links button { padding: 8px 6px; font-size: 8px; }
