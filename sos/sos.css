@@ -1,0 +1,92 @@
+/* Craving SOS. Builds on ../style.css. Calmer than the main page: no flames, no toasts. */
+.sos-top { gap: 10px; }
+.sos-top .title h1 { font-size: 15px; }
+.sos-p { color: var(--dim); margin-bottom: 14px; line-height: 1.9; }
+.sos-foot { text-align: center; color: var(--dim); font-size: 8px; line-height: 2; padding: 0 6px; }
+.sos-links { display: flex; justify-content: space-between; align-items: center; gap: 14px; }
+.sos-links > * { flex: 1; text-align: center; }
+.btnlink {
+  font: inherit; font-size: 8px; color: var(--ink); background: var(--panel-dark); padding: 8px 10px; text-decoration: none;
+  box-shadow: 0 -3px 0 0 var(--ink), 0 3px 0 0 var(--ink), -3px 0 0 0 var(--ink), 3px 0 0 0 var(--ink);
+}
+
+/* 1 to 5 */
+.scale { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; }
+.scale button { padding: 16px 0; font-size: 14px; }
+.scale button:nth-child(4) { background: #5d275d; }
+.scale button:nth-child(5) { background: var(--red); }
+.scale-l { display: flex; justify-content: space-between; color: var(--dim); font-size: 8px; margin-top: 10px; }
+
+/* tool cards */
+.sos-pick { display: grid; gap: 16px; }
+.sos-pick h2 { margin-bottom: 0; }
+.tool { text-align: left; display: grid; gap: 8px; padding: 14px; line-height: 1.8; }
+.tool b { color: var(--yellow); font-weight: normal; font-size: 11px; }
+.tool small { color: var(--blue); font-size: 8px; }
+.tool span { color: var(--ink); font-family: ui-sans-serif, -apple-system, system-ui, sans-serif; font-size: 13px; line-height: 1.45; }
+
+/* the camp, with weather */
+.sos-camp { position: relative; overflow: hidden; min-height: 118px; }
+.sos-camp > .hero, .sos-camp > .fire, .sos-camp > .pet { position: relative; z-index: 2; }
+.sos-camp .sky { position: absolute; inset: 0; z-index: 1; pointer-events: none;
+  background: linear-gradient(to bottom, rgba(86,108,134, calc(var(--storm, 0) * .55)), transparent); }
+.sos-camp .rain { position: absolute; inset: -40px 0 0; opacity: var(--storm, 0);
+  background-image: repeating-linear-gradient(105deg, transparent 0 14px, rgba(148,176,194,.7) 14px 16px, transparent 16px 31px);
+  animation: rain .5s linear infinite; }
+.sos-camp .cloud { position: absolute; left: -10%; right: -10%; top: 0; height: 22px; opacity: calc(var(--storm, 0) * .9);
+  background: #566c86; box-shadow: 0 6px 0 #333c57; }
+@keyframes rain { to { transform: translateY(40px); } }
+.sos-camp.moving .hero { animation: hop .6s steps(3) infinite; }
+.sos-camp.cheer .hero { animation: hop .45s steps(3) 3; }
+@keyframes hop { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
+@media (prefers-reduced-motion: reduce) { .sos-camp .rain, .sos-camp.moving .hero, .sos-camp.cheer .hero { animation: none; } }
+
+.sos-run .xp { margin-top: 14px; }
+.sos-line { text-align: center; color: var(--yellow); min-height: 52px; margin-top: 14px; line-height: 1.9; display: flex; align-items: center; justify-content: center; }
+.sos-mini .camp { transform: scale(.8); }
+
+/* box breathing: a dot walks the square, 4 seconds a side */
+.boxbreath { display: grid; justify-items: center; gap: 12px; padding: 10px 0 4px; }
+.boxbreath .sq { width: 170px; height: 170px; position: relative; box-shadow: inset 0 0 0 4px var(--blue); background: var(--panel-dark); transition: background 4s linear; }
+.boxbreath[data-ph="0"] .sq { background: #29366f; }
+.boxbreath[data-ph="2"] .sq { background: var(--panel-dark); }
+.boxbreath .dot { position: absolute; width: 16px; height: 16px; background: var(--yellow); left: -6px; bottom: -6px; animation: walk 16s linear infinite; }
+@keyframes walk {
+  0% { left: -6px; bottom: -6px; }
+  25% { left: -6px; bottom: calc(100% - 10px); }
+  50% { left: calc(100% - 10px); bottom: calc(100% - 10px); }
+  75% { left: calc(100% - 10px); bottom: -6px; }
+  100% { left: -6px; bottom: -6px; }
+}
+.boxbreath .phase { color: var(--yellow); font-size: 12px; }
+.boxbreath .count { font-size: 22px; }
+@media (prefers-reduced-motion: reduce) { .boxbreath .dot { animation: none; display: none; } }
+
+/* still want it? */
+.ans { display: grid; gap: 14px; }
+.ans button { padding: 16px 10px; }
+.ans button:first-child { background: var(--green); color: #101820; }
+.chips { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
+.chip { padding: 8px 10px; font-size: 8px; }
+.chip.on { background: var(--blue); color: #101820; }
+textarea {
+  width: 100%; font-family: ui-sans-serif, -apple-system, system-ui, sans-serif; font-size: 16px; color: var(--ink); background: var(--bg);
+  border: 0; padding: 10px; box-shadow: inset 0 0 0 3px var(--ink); resize: vertical;
+}
+
+/* patterns */
+.pat h3 { font-size: 8px; font-weight: normal; color: var(--blue); margin: 16px 0 8px; }
+.pat .sos-p { color: var(--ink); font-family: ui-sans-serif, -apple-system, system-ui, sans-serif; font-size: 14px; line-height: 1.45; margin-bottom: 4px; }
+.pat .xp { margin-top: 4px; }
+.pbar { display: grid; grid-template-columns: 9.5em 1fr 2.5em; align-items: center; gap: 8px; font-size: 8px; margin-bottom: 6px; }
+.pbar small { color: var(--dim); margin-left: 6px; }
+.pbar b { height: 12px; background: var(--bg); display: block; }
+.pbar i { display: block; height: 100%; background: var(--yellow); }
+.pbar em { font-style: normal; text-align: right; }
+.pdays { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; text-align: center; font-size: 8px; }
+.pdays b { height: 56px; background: var(--bg); display: flex; align-items: flex-end; }
+.pdays i { display: block; width: 100%; background: var(--orange); }
+.pdays em { font-style: normal; display: block; margin-top: 4px; }
+.pdays span { color: var(--dim); }
+.ptool { display: flex; justify-content: space-between; gap: 8px; font-size: 8px; margin-bottom: 8px; }
+.ptool span { color: var(--yellow); }

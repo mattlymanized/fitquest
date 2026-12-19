@@ -464,6 +464,7 @@ function render() {
       </div>
       <button class="big ${logged && d.drinks === 0 ? 'go' : ''}" id="zero">${logged && d.drinks === 0 ? 'DRY DAY LOGGED ✓ TAP TO UNDO' : `DRY DAY +${usd(per * price)}`}</button>
       <p class="note">${!logged ? 'NOT LOGGED YET. BLANK DAYS EARN NO SAVINGS.' : view < cfg.startDate ? 'BEFORE YOUR START DATE. LOGGED, BUT NOT COUNTED IN SAVINGS.' : `SPENT ${usd(d.drinks * price)}. ${gap > 0 ? `${usd(gap * price)} UNDER BASELINE` : gap < 0 ? `${usd(-gap * price)} OVER BASELINE` : 'RIGHT ON BASELINE'}`}</p>
+      <a class="sosbtn" href="sos/">CRAVING? OPEN SOS</a>
     </section>
 
     <section class="box">

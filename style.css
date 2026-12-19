@@ -253,3 +253,6 @@ button svg { display: inline-block; vertical-align: -1px; margin-right: 4px; }
 .overlay .cb-hero.up { transform: none; }
 .overlay .cb-fire.on { animation: popin .3s steps(4); }
 .lv span svg { display: inline-block; vertical-align: -1px; }
+
+/* Link to the craving SOS page */
+.sosbtn { display: block; margin-top: 14px; text-align: center; color: var(--blue); font-size: 8px; text-decoration: none; padding: 6px 0; }
