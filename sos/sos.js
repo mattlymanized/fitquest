@@ -177,7 +177,50 @@ let tool = null, startedAt = 0, tick = null, wake = null;
 
 function newRec(strength) {
   const now = new Date();
-  return { id: `${now.getTime().toString(36)}${Math.random().toString(36).slice(2, 6)}`, at: now.toISOString(), date: todayIn(tz()), strength, tools: [], minutes: 0, after: null, triggers: [], note: '' };
+  // time and weekday are local, so the file reads easily in the repo. at is the exact moment, in UTC.
+  return { id: `${now.getTime().toString(36)}${Math.random().toString(36).slice(2, 6)}`, at: now.toISOString(), date: todayIn(tz()), time: localTime(now.toISOString()).hm, weekday: localTime(now.toISOString()).wd, strength, tools: [], minutes: 0, after: null, triggers: [], note: '' };
+}
+
+/* ---------- patterns ---------- */
+// Shown once there are enough cravings to mean something. Last 60 days.
+const PATTERN_MIN = 10;
+const WD = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+function localTime(iso) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: tz(), hour: '2-digit', minute: '2-digit', weekday: 'short', hourCycle: 'h23' }).formatToParts(new Date(iso)).map(x => [x.type, x.value]));
+  const h = Number(parts.hour) % 24;
+  return { h, hm: `${String(h).padStart(2, '0')}:${parts.minute}`, wd: parts.weekday.toUpperCase() };
+}
+const SLOTS = [['MORNING', '5-11', h => h >= 5 && h < 12], ['AFTERNOON', '12-4', h => h >= 12 && h < 17], ['EVENING', '5-8', h => h >= 17 && h < 21], ['LATE', '9-4', h => h >= 21 || h < 5]];
+const TOOLNAME = { surf: 'RIDE THE WAVE', move: 'MOVE FOR 5', breathe: 'BOX BREATHING' };
+function patterns() {
+  const cut = new Date(Date.now() - 60 * 864e5).toISOString();
+  const ev = store.get(LS.seen, []).filter(e => e.at >= cut);
+  const n = ev.length;
+  if (n < PATTERN_MIN) return `<section class="box pat"><h2>PATTERNS <span>${n}/${PATTERN_MIN}</span></h2>
+    <p class="sos-p">After ${PATTERN_MIN} cravings, this shows when they hit, what sets them off and which tool works best for you.</p>
+    <div class="xp"><i style="width:${(n / PATTERN_MIN) * 100}%"></i></div></section>`;
+  const t = ev.map(e => ({ ...e, lt: localTime(e.at) }));
+  const bars = (rows, max) => rows.map(([label, c, sub]) => `<div class="pbar"><span>${label}${sub ? `<small>${sub}</small>` : ''}</span><b><i style="width:${max ? (c / max) * 100 : 0}%"></i></b><em>${c}</em></div>`).join('');
+  const slot = SLOTS.map(([l, sub, f]) => [l, t.filter(e => f(e.lt.h)).length, sub]);
+  const days = WD.map(d => [d, t.filter(e => e.lt.wd === d).length]);
+  const trig = {};
+  for (const e of ev) for (const x of e.triggers || []) trig[x] = (trig[x] || 0) + 1;
+  const top = Object.entries(trig).sort((a, b) => b[1] - a[1]).slice(0, 3);
+  const tools = Object.keys(TOOLNAME).map(k => { const used = ev.filter(e => e.tools?.[e.tools.length - 1] === k); return [k, used.length, used.filter(e => e.after === 'passed').length]; }).filter(x => x[1]);
+  const best = tools.filter(x => x[1] >= 3).sort((a, b) => b[2] / b[1] - a[2] / a[1])[0];
+  const peak = (rows, f) => { const m = Math.max(...rows.map(r => r[1])); return rows.filter(r => r[1] === m).map(f).join(' + '); };
+  const half = Math.floor(n / 2), avg = a => a.reduce((s, e) => s + e.strength, 0) / a.length;
+  const sorted = [...ev].sort((a, b) => a.at.localeCompare(b.at));
+  const a1 = avg(sorted.slice(0, half)), a2 = avg(sorted.slice(half));
+  return `<section class="box pat">
+    <h2>PATTERNS <span>LAST 60 DAYS · ${n}</span></h2>
+    <p class="sos-p">Most hit ${peak(slot, r => r[0].toLowerCase())}, on ${peak(days, r => r[0].charAt(0) + r[0].slice(1).toLowerCase())}.${top.length ? ` Top trigger: ${top[0][0].toLowerCase()}.` : ''}${best ? ` ${TOOLNAME[best[0]].charAt(0) + TOOLNAME[best[0]].slice(1).toLowerCase()} works best for you.` : ''}</p>
+    <h3>WHEN</h3>${bars(slot, Math.max(...slot.map(r => r[1])))}
+    <h3>DAYS</h3><div class="pdays">${days.map(([d, c]) => `<div><b><i style="height:${(c / Math.max(1, ...days.map(r => r[1]))) * 100}%"></i></b><em>${c}</em><span>${d.charAt(0)}</span></div>`).join('')}</div>
+    ${top.length ? `<h3>TRIGGERS</h3>${bars(top, top[0][1])}` : ''}
+    ${tools.length ? `<h3>WHAT WORKS</h3>${tools.map(([k, u, p]) => `<p class="ptool">${TOOLNAME[k]}<span>PASSED ${p} OF ${u}</span></p>`).join('')}` : ''}
+    <h3>STRENGTH</h3><p class="ptool">FIRST ${half} → LATEST ${n - half}<span>${a1.toFixed(1)} → ${a2.toFixed(1)}</span></p>
+  </section>`;
 }
 
 function weekStats() {
@@ -221,6 +264,7 @@ function renderRate() {
       <div class="scale-l"><span>A NUDGE</span><span>RIGHT NOW</span></div>
     </section>
     <p class="sos-foot">${w.n ? `THIS WEEK: ${w.n} CRAVING${w.n === 1 ? '' : 'S'} FACED, ${w.passed} RIDDEN OUT.` : 'EVERY CRAVING YOU FACE HERE SHOWS UP IN YOUR SATURDAY EMAIL.'}</p>
+    ${patterns()}
     <footer class="sos-links">
       <a href="../" class="btnlink">OPEN FITQUEST</a>
       ${!token || tokenBad ? `<button id="conn">${tokenBad ? 'FIX SAVE' : 'CONNECT SAVE'}</button>` : ''}
