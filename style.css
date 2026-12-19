@@ -39,7 +39,7 @@ h1, h2, p { margin: 0; font-weight: normal; }
 .box h2 span { color: var(--dim); }
 
 /* Header */
-.top { display: flex; gap: 14px; align-items: center; }
+.top { display: grid; gap: 12px; }
 .herowrap { flex: none; display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .hero { width: 60px; height: 70px; position: relative; }
 .dizzy { position: absolute; top: -4px; left: 0; right: 0; display: flex; justify-content: space-around; animation: blink .5s steps(2) infinite; }
@@ -215,3 +215,41 @@ footer .btns button, footer.sub .row:first-child button { flex: 1; white-space: 
 .mins b.hit { color: var(--green, #a7f070); }
 .mins b i { font-style: normal; font-size: 8px; color: var(--dim); }
 .mins small { display: block; margin-top: 6px; font-size: 7px; color: var(--dim); }
+
+/* Camp: hero, campfire and pet, side by side */
+.camp { display: flex; align-items: flex-end; justify-content: center; gap: 6px; background: var(--panel-dark); padding: 10px 8px 6px; box-shadow: inset 0 -6px 0 0 #1a1c2c; }
+.camp .hero { width: 72px; height: 84px; }
+.camp .fire, .camp .pet { height: 84px; position: relative; }
+.camp .fire { width: 36px; }
+.camp .pet { width: 84px; }
+.camp .fire svg, .camp .pet svg { height: 100%; width: 100%; }
+.camp .fire.lit i { position: absolute; inset: 0; animation: flick .7s steps(1) infinite; }
+.camp .fire.lit i + i { animation-delay: .35s; }
+@keyframes flick { 0% { opacity: 1; } 50% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .camp .fire.lit i + i { display: none; } .camp .fire.lit i { animation: none; } }
+.top .body { color: var(--green); font-size: 8px; line-height: 2; text-align: center; min-height: 32px; }
+.shoprow { display: flex; align-items: center; gap: 10px; }
+.shoprow .badges { flex: 1; }
+.coins { display: flex; align-items: center; gap: 6px; color: var(--yellow); }
+.shoprow button { padding: 8px 14px; font-size: 9px; }
+button svg { display: inline-block; vertical-align: -1px; margin-right: 4px; }
+
+/* Shop */
+.tabs { display: flex; gap: 10px; }
+.tabs button { flex: 1; padding: 10px 6px; font-size: 9px; }
+.shopgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px 10px; }
+.item { display: grid; justify-items: center; gap: 6px; text-align: center; background: var(--panel-dark); padding: 8px 4px; align-content: start; }
+.item.on { box-shadow: inset 0 0 0 3px var(--green); }
+.item .prev { height: 56px; display: grid; place-items: end center; }
+.item b { font-size: 7px; line-height: 1.6; min-height: 22px; }
+.item small { font-size: 6px; color: var(--dim); line-height: 1.6; }
+.item button { width: 100%; padding: 8px 2px; font-size: 7px; white-space: nowrap; }
+.weekly { box-shadow: 0 -4px 0 0 var(--yellow), 0 4px 0 0 var(--yellow), -4px 0 0 0 var(--yellow), 4px 0 0 0 var(--yellow); }
+.weekly .shopgrid { grid-template-columns: 1fr; }
+
+/* Comeback: the fire relights, the hero stands */
+.overlay .cbscene { display: flex; align-items: flex-end; gap: 10px; }
+.overlay .cb-hero { transform: rotate(-90deg) translate(-30px, 0); transform-origin: 50% 100%; transition: transform .5s steps(5); }
+.overlay .cb-hero.up { transform: none; }
+.overlay .cb-fire.on { animation: popin .3s steps(4); }
+.lv span svg { display: inline-block; vertical-align: -1px; }
